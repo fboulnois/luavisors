@@ -28,7 +28,7 @@ local child2 = init.exec('sleep', 2)
 child2:kill()
 
 -- Verify that the child process was killed
-print('child2 exited with SIGKILL:', child2:status() == init.signal.SIGKILL)
+print('child2 exited with SIGKILL:', child2:status() == init.signal.SIGKILL + 128)
 
 -- Start another child process asynchronously
 local child3 = init.exec('sleep', 2)
@@ -37,7 +37,7 @@ local child3 = init.exec('sleep', 2)
 init.kill(child3:pid(), init.signal.SIGTERM)
 
 -- Verify that the child process was killed
-print('child3 exited with SIGTERM:', child3:status() == init.signal.SIGTERM)
+print('child3 exited with SIGTERM:', child3:status() == init.signal.SIGTERM + 128)
 
 -- Define an asynchronous job that prints the current time and arguments
 local function job(...)

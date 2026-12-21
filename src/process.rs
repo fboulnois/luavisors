@@ -109,8 +109,8 @@ pub async fn exec(lua: Lua, (cmd, args): (String, LuaMultiValue)) -> LuaResult<L
             async move {
                 let status = child.write().await.status().await?;
                 let code = status
-                    .signal()
-                    .or_else(|| status.code())
+                    .code()
+                    .or_else(|| status.signal().map(|sig| sig + 128))
                     .ok_or(LuaError::runtime("failed to get status code"))?;
                 Ok(code)
             }

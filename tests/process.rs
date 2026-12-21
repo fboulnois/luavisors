@@ -37,6 +37,11 @@ fn test_exec_status() {
 }
 
 #[test]
+fn test_exec_status_signal() {
+    run("assert(init.exec('sh', '-c', 'kill -TERM $$'):status() == init.signal.SIGTERM + 128)");
+}
+
+#[test]
 fn test_exec_stdout() {
     run("assert(init.exec('printf', 'out'):stdout() == 'out')");
 }
@@ -65,6 +70,6 @@ fn test_exec_kill() {
     run(r#"
         local child = init.exec('sleep', 5)
         assert(child:kill() == init.signal.SIGKILL)
-        assert(child:status() == init.signal.SIGKILL)
+        assert(child:status() == init.signal.SIGKILL + 128)
     "#);
 }

@@ -79,7 +79,7 @@ child:stdout()
 -- Get the child process errors
 child:stderr()
 
--- Get the child process status
+-- Get the child process status, or signal + 128 if killed by a signal
 child:status()
 
 -- Kill the child process directly
