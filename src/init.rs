@@ -50,6 +50,7 @@ async fn kill(_lua: Lua, (pid, sig): (i32, i32)) -> LuaResult<i32> {
 pub async fn init(lua: Lua, _: ()) -> LuaResult<LuaTable> {
     let init = lua.create_table()?;
     init.set("exec", lua.create_async_function(process::exec)?)?;
+    init.set("spawn", lua.create_async_function(process::spawn)?)?;
     init.set("kill", lua.create_async_function(kill)?)?;
     init.set("pid", lua.create_async_function(pid)?)?;
     init.set("sleep", lua.create_async_function(sleep)?)?;

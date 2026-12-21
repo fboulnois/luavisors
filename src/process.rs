@@ -25,19 +25,27 @@ async fn forward_signals(child: Arc<RwLock<Child>>) -> AppResult<()> {
     Ok(())
 }
 
-/// Spawn a new process asynchronously
-async fn spawn<S, I>(program: S, args: I) -> std::io::Result<Child>
+/// Spawn a new process asynchronously, optionally capturing its output
+async fn spawn_child<S, I>(program: S, args: I, capture: bool) -> std::io::Result<Child>
 where
     S: AsRef<OsStr>,
     I: IntoIterator<Item = S>,
 {
     let mut cmd = smol::process::Command::new(&program);
-    cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(args);
+    if capture {
+        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    }
     cmd.spawn()
 }
 
 /// Spawn a new process from Lua
-async fn lua_spawn(_lua: &Lua, cmd: String, args: LuaMultiValue) -> LuaResult<Child> {
+async fn lua_spawn(
+    _lua: &Lua,
+    cmd: String,
+    args: LuaMultiValue,
+    capture: bool,
+) -> LuaResult<Child> {
     let mut vargs = Vec::new();
     for arg in args {
         match arg {
@@ -48,7 +56,7 @@ async fn lua_spawn(_lua: &Lua, cmd: String, args: LuaMultiValue) -> LuaResult<Ch
             _ => vargs.push(arg.to_string()?),
         }
     }
-    Ok(spawn(cmd, vargs).await?)
+    Ok(spawn_child(cmd, vargs, capture).await?)
 }
 
 /// Spawn a task to read from a stream
@@ -88,13 +96,8 @@ async fn read_stream_task(
     }
 }
 
-/// Asynchronously execute a command in Lua
-pub async fn exec(lua: Lua, (cmd, args): (String, LuaMultiValue)) -> LuaResult<LuaTable> {
-    let mut child = lua_spawn(&lua, cmd, args).await?;
-
-    let stdout = spawn_stream_task(child.stdout.take()).await;
-    let stderr = spawn_stream_task(child.stderr.take()).await;
-
+/// Create a Lua table to manage a child process
+fn child_table(lua: &Lua, child: Child) -> LuaResult<LuaTable> {
     let child = Arc::new(RwLock::new(child));
 
     smol::spawn(forward_signals(child.clone())).detach();
@@ -128,6 +131,38 @@ pub async fn exec(lua: Lua, (cmd, args): (String, LuaMultiValue)) -> LuaResult<L
         })?,
     )?;
 
+    // kill
+    let clone = child.clone();
+    result.set(
+        "kill",
+        lua.create_async_function(move |_, ()| {
+            let child = clone.clone();
+            async move {
+                child.write().await.kill()?;
+                Ok(Signal::Kill as i32)
+            }
+        })?,
+    )?;
+
+    Ok(result)
+}
+
+/// Asynchronously spawn a command in Lua without capturing its output
+pub async fn spawn(lua: Lua, (cmd, args): (String, LuaMultiValue)) -> LuaResult<LuaTable> {
+    let child = lua_spawn(&lua, cmd, args, false).await?;
+
+    child_table(&lua, child)
+}
+
+/// Asynchronously execute a command in Lua and capture its output
+pub async fn exec(lua: Lua, (cmd, args): (String, LuaMultiValue)) -> LuaResult<LuaTable> {
+    let mut child = lua_spawn(&lua, cmd, args, true).await?;
+
+    let stdout = spawn_stream_task(child.stdout.take()).await;
+    let stderr = spawn_stream_task(child.stderr.take()).await;
+
+    let result = child_table(&lua, child)?;
+
     // stdout
     result.set(
         "stdout",
@@ -143,19 +178,6 @@ pub async fn exec(lua: Lua, (cmd, args): (String, LuaMultiValue)) -> LuaResult<L
         lua.create_async_function(move |lua, ()| {
             let task = stderr.clone();
             async move { read_stream_task(lua, task).await }
-        })?,
-    )?;
-
-    // kill
-    let clone = child.clone();
-    result.set(
-        "kill",
-        lua.create_async_function(move |_, ()| {
-            let child = clone.clone();
-            async move {
-                child.write().await.kill()?;
-                Ok(Signal::Kill as i32)
-            }
         })?,
     )?;
 

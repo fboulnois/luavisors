@@ -1,7 +1,7 @@
 use std::process::Command;
 
 /// Run Lua code with the `init` module using the `luavisors` binary
-fn run(code: &str) {
+fn run(code: &str) -> String {
     let code = format!("local init = require('init')\n{}", code);
     let output = Command::new(env!("CARGO_BIN_EXE_luavisors"))
         .arg(code)
@@ -9,6 +9,7 @@ fn run(code: &str) {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{}", stderr);
+    String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
 #[test]
@@ -82,4 +83,15 @@ fn test_exec_kill() {
         assert(child:kill() == init.signal.SIGKILL)
         assert(child:status() == init.signal.SIGKILL + 128)
     "#);
+}
+
+#[test]
+fn test_spawn_output() {
+    let stdout = run("assert(init.spawn('printf', 'out'):status() == 0)");
+    assert_eq!(stdout, "out");
+}
+
+#[test]
+fn test_spawn_no_stdout() {
+    run("assert(init.spawn('true').stdout == nil)");
 }

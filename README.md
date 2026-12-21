@@ -67,8 +67,11 @@ init.sleep(seconds)
 -- Run a function every number of seconds asynchronously
 init.every(seconds, function, ...)
 
--- Execute a child process asynchronously
+-- Execute a child process asynchronously and capture its output
 local child = init.exec(command, ...)
+
+-- Spawn a child process asynchronously without capturing its output
+local child = init.spawn(command, ...)
 
 -- Get the child process id
 child:pid()

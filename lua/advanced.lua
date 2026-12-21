@@ -10,7 +10,7 @@ local exe = arg[-1]
 -- simulate long running process
 local function exec_process(sec)
     local args = string.format("local init = require('init'); init.sleep(%d)", sec)
-    return init.exec(exe, args)
+    return init.spawn(exe, args)
 end
 
 -- simulate executing software
