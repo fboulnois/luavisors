@@ -73,10 +73,10 @@ local child = init.exec(command, ...)
 -- Get the child process id
 child:pid()
 
--- Get the child process output, or '' if empty or already read
+-- Get the last 1 MiB of child process output, or '' if empty or already read
 child:stdout()
 
--- Get the child process errors, or '' if empty or already read
+-- Get the last 1 MiB of child process errors, or '' if empty or already read
 child:stderr()
 
 -- Get the child process status, or signal + 128 if killed by a signal

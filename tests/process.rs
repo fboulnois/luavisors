@@ -47,6 +47,11 @@ fn test_exec_stdout() {
 }
 
 #[test]
+fn test_exec_stdout_max_output() {
+    run("assert(#init.exec('head', '-c', 2000000, '/dev/zero'):stdout() == 1024 * 1024)");
+}
+
+#[test]
 fn test_exec_stdout_one_value() {
     run("assert(select('#', init.exec('printf', 'out'):stdout()) == 1)");
 }

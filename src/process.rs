@@ -1,4 +1,4 @@
-use std::{ffi::OsStr, os::unix::process::ExitStatusExt, sync::Arc};
+use std::{collections::VecDeque, ffi::OsStr, os::unix::process::ExitStatusExt, sync::Arc};
 
 use async_signal::Signal;
 use mlua::prelude::*;
@@ -10,6 +10,9 @@ use smol::{
 };
 
 use crate::{errors::AppResult, unix};
+
+/// Maximum number of bytes kept from each child process stream
+const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 
 /// Forward signals to the child process
 async fn forward_signals(child: Arc<RwLock<Child>>) -> AppResult<()> {
@@ -54,9 +57,17 @@ async fn spawn_stream_task(
 ) -> Arc<Mutex<Option<smol::Task<std::io::Result<Vec<u8>>>>>> {
     let task = stream.map(|mut stream| {
         smol::spawn(async move {
-            let mut data = Vec::new();
-            stream.read_to_end(&mut data).await?;
-            Ok(data)
+            let mut data = VecDeque::new();
+            let mut buf = [0; 8192];
+            loop {
+                let n = stream.read(&mut buf).await?;
+                if n == 0 {
+                    return Ok(data.into());
+                }
+                // keep only the last `MAX_OUTPUT_BYTES` bytes
+                data.extend(&buf[..n]);
+                data.drain(..data.len().saturating_sub(MAX_OUTPUT_BYTES));
+            }
         })
     });
     Arc::new(Mutex::new(task))
@@ -162,6 +173,16 @@ mod tests {
             let task = spawn_stream_task(None::<smol::io::Empty>).await;
             let data = read_stream_task(lua.clone(), task).await.unwrap();
             assert_eq!(data.unwrap(), "");
+        });
+    }
+
+    #[test]
+    fn test_spawn_stream_task_max_output() {
+        smol::block_on(async {
+            let input: Vec<u8> = (0..MAX_OUTPUT_BYTES + 1000).map(|i| i as u8).collect();
+            let task = spawn_stream_task(Some(smol::io::Cursor::new(input.clone()))).await;
+            let data = task.lock().await.take().unwrap().await.unwrap();
+            assert_eq!(data, input[1000..]);
         });
     }
 
