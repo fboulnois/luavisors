@@ -60,16 +60,17 @@ impl std::fmt::Display for Chunk {
 
 /// Parse command line arguments
 async fn parse_args(lua: &Lua, args: Vec<String>) -> AppResult<(Chunk, LuaTable)> {
-    // find position of lua script in args
-    let pos = args.iter().position(|arg| arg.ends_with(".lua"));
-    let (chunk, pos) = match pos {
-        Some(pos) => (Chunk::Path(std::path::PathBuf::from(&args[pos])), pos),
-        None => (Chunk::Code(args[1].clone()), 1),
+    // check if first argument is a lua script or a code chunk
+    let path = std::path::PathBuf::from(&args[1]);
+    let chunk = if path.is_file() || args[1].ends_with(".lua") {
+        Chunk::Path(path)
+    } else {
+        Chunk::Code(args[1].clone())
     };
     // create lua table of arguments
     let table = lua.create_table()?;
     for (i, arg) in args.into_iter().enumerate() {
-        let k = i as i32 - pos as i32;
+        let k = i as i32 - 1;
         table.set(k, arg)?;
     }
     Ok((chunk, table))
@@ -156,6 +157,29 @@ mod tests {
             let cmd = table.get::<String>(-1).unwrap();
             assert_eq!(chunk.to_string(), script);
             assert_eq!(cmd, "test");
+        });
+    }
+
+    #[test]
+    fn test_parse_args_file() {
+        smol::block_on(async {
+            let lua = Lua::new();
+            let args = vec!["test".to_string(), "Cargo.toml".to_string()];
+            let (chunk, _table) = parse_args(&lua, args).await.unwrap();
+            assert!(matches!(chunk, Chunk::Path(_)));
+        });
+    }
+
+    #[test]
+    fn test_parse_args_code_with_lua_arg() {
+        smol::block_on(async {
+            let lua = Lua::new();
+            let script = "print(...)";
+            let args = vec!["test".to_string(), script.to_string(), "x.lua".to_string()];
+            let (chunk, table) = parse_args(&lua, args).await.unwrap();
+            let arg = table.get::<String>(1).unwrap();
+            assert!(matches!(chunk, Chunk::Code(_)));
+            assert_eq!(arg, "x.lua");
         });
     }
 
