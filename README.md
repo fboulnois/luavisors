@@ -10,14 +10,13 @@ using custom supervision logic, unlike simple process supervisors such as
 [`dumb-init`](https://github.com/Yelp/dumb-init) or [`tini`](https://github.com/krallin/tini).
 
 `luavisors` is a lightweight process supervisor with built-in start, stop, and
-scheduling capabilities in a single static binary. Unlike more complex tools
-such as `systemd`, `openrc`, `runit`, or `s6`, it doesn't require additional
-software to be installed or complicated configuration files.
+scheduling capabilities in a single binary. Unlike more complex tools such as
+`systemd`, `openrc`, `runit`, or `s6`, it doesn't require additional software to
+be installed or complicated configuration files.
 
 ## Features
 
-- **Lightweight**: `luavisors` is a single static binary with no external
-  dependencies.
+- **Lightweight**: `luavisors` is a single binary with no external dependencies.
 - **Scriptable**: Supervision logic is written in Lua and enhanced with a bit of
   Rust.
 - **Flexible**: Supervise multiple processes with custom start and stop logic.
