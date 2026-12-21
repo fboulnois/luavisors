@@ -1,0 +1,70 @@
+use std::process::Command;
+
+/// Run Lua code with the `init` module using the `luavisors` binary
+fn run(code: &str) {
+    let code = format!("local init = require('init')\n{}", code);
+    let output = Command::new(env!("CARGO_BIN_EXE_luavisors"))
+        .arg(code)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{}", stderr);
+}
+
+#[test]
+fn test_exec_args() {
+    run("assert(init.exec('printf', '%s-%s', 'a', 1):stdout() == 'a-1')");
+}
+
+#[test]
+fn test_exec_args_with_table() {
+    run("assert(init.exec('printf', { '%s-%s', 'a', 1 }):stdout() == 'a-1')");
+}
+
+#[test]
+fn test_exec_err() {
+    run("assert(not pcall(init.exec, 'luavisors-does-not-exist'))");
+}
+
+#[test]
+fn test_exec_pid() {
+    run("assert(init.exec('true'):pid() > 0)");
+}
+
+#[test]
+fn test_exec_status() {
+    run("assert(init.exec('sh', '-c', 'exit 3'):status() == 3)");
+}
+
+#[test]
+fn test_exec_stdout() {
+    run("assert(init.exec('printf', 'out'):stdout() == 'out')");
+}
+
+#[test]
+fn test_exec_stdout_twice() {
+    run(r#"
+        local child = init.exec('printf', 'out')
+        assert(child:stdout() == 'out')
+        assert(not pcall(child.stdout, child))
+    "#);
+}
+
+#[test]
+fn test_exec_stderr() {
+    run("assert(init.exec('sh', '-c', 'printf err >&2'):stderr() == 'err')");
+}
+
+#[test]
+fn test_exec_stderr_empty() {
+    run("assert(init.exec('true'):stderr() == nil)");
+}
+
+#[test]
+fn test_exec_kill() {
+    run(r#"
+        local child = init.exec('sleep', 5)
+        assert(child:kill() == init.signal.SIGKILL)
+        assert(child:status() == init.signal.SIGKILL)
+    "#);
+}

@@ -155,73 +155,6 @@ pub async fn exec(lua: Lua, (cmd, args): (String, LuaMultiValue)) -> LuaResult<L
 mod tests {
     use super::*;
 
-    async fn test_setup_spawn() -> std::io::Result<Child> {
-        spawn("rustc", ["--version"]).await
-    }
-
-    async fn test_setup_exec(lua: &Lua) -> LuaResult<LuaTable> {
-        let cmd = "rustc".to_string();
-        let args = LuaMultiValue::new();
-        exec(lua.clone(), (cmd, args)).await
-    }
-
-    #[test]
-    fn test_spawn() {
-        smol::block_on(async {
-            let mut child = test_setup_spawn().await.unwrap();
-            let status = child.status().await.unwrap();
-            assert!(status.success());
-        });
-    }
-
-    #[test]
-    fn test_lua_spawn() {
-        smol::block_on(async {
-            let lua = Lua::new();
-            let cmd = "rustc".to_string();
-            let args = LuaMultiValue::from(vec![LuaValue::String(
-                lua.create_string("--version").unwrap(),
-            )]);
-            let mut child = lua_spawn(&lua, cmd, args).await.unwrap();
-            let status = child.status().await.unwrap();
-            assert!(status.success());
-        });
-    }
-
-    #[test]
-    fn test_lua_spawn_with_table() {
-        smol::block_on(async {
-            let lua = Lua::new();
-            let cmd = "rustc".to_string();
-            let table = lua.create_table().unwrap();
-            table.set(1, "--version").unwrap();
-            let args = LuaMultiValue::from(vec![LuaValue::Table(table)]);
-            let mut child = lua_spawn(&lua, cmd, args).await.unwrap();
-            let status = child.status().await.unwrap();
-            assert!(status.success());
-        });
-    }
-
-    #[test]
-    fn test_spawn_stream_task_stdout() {
-        smol::block_on(async {
-            let mut child = test_setup_spawn().await.unwrap();
-            let task = spawn_stream_task(child.stdout.take()).await;
-            let data = task.lock().await.take().unwrap().await.unwrap();
-            assert!(data.starts_with(b"rustc"));
-        });
-    }
-
-    #[test]
-    fn test_spawn_stream_task_stderr() {
-        smol::block_on(async {
-            let mut child = test_setup_spawn().await.unwrap();
-            let task = spawn_stream_task(child.stderr.take()).await;
-            let data = task.lock().await.take().unwrap().await.unwrap();
-            assert!(data.is_empty());
-        });
-    }
-
     #[test]
     fn test_spawn_stream_task_none() {
         smol::block_on(async {
@@ -233,102 +166,12 @@ mod tests {
     }
 
     #[test]
-    fn test_read_stream_task() {
-        smol::block_on(async {
-            let lua = Lua::new();
-            let mut child = test_setup_spawn().await.unwrap();
-            let task = spawn_stream_task(child.stdout.take()).await;
-            let value = read_stream_task(lua.clone(), task).await.unwrap();
-            assert!(matches!(value, LuaValue::String(_)));
-            assert!(value.to_string().unwrap().starts_with("rustc"));
-        });
-    }
-
-    #[test]
-    fn test_read_stream_task_empty() {
-        smol::block_on(async {
-            let lua = Lua::new();
-            let mut child = test_setup_spawn().await.unwrap();
-            let task = spawn_stream_task(child.stderr.take()).await;
-            let value = read_stream_task(lua.clone(), task).await.unwrap();
-            assert!(matches!(value, LuaValue::Nil));
-        });
-    }
-
-    #[test]
     fn test_read_stream_none() {
         smol::block_on(async {
             let lua = Lua::new();
             let none = Arc::new(Mutex::new(None));
             let result = read_stream_task(lua.clone(), none).await;
             assert!(result.is_err());
-        });
-    }
-
-    #[test]
-    fn test_exec() {
-        smol::block_on(async {
-            let lua = Lua::new();
-            assert!(test_setup_exec(&lua).await.is_ok());
-        });
-    }
-
-    #[test]
-    fn test_exec_pid() {
-        smol::block_on(async {
-            let lua = Lua::new();
-            let table = test_setup_exec(&lua).await.unwrap();
-            let pid = table.get::<LuaFunction>("pid").unwrap();
-            assert!(pid.call_async::<i32>(()).await.is_ok());
-        });
-    }
-
-    #[test]
-    fn test_exec_status() {
-        smol::block_on(async {
-            let lua = Lua::new();
-            let table = test_setup_exec(&lua).await.unwrap();
-            let status = table.get::<LuaFunction>("status").unwrap();
-            assert!(status.call_async::<i32>(()).await.is_ok());
-        });
-    }
-
-    #[test]
-    fn test_exec_stdout() {
-        smol::block_on(async {
-            let lua = Lua::new();
-            let table = test_setup_exec(&lua).await.unwrap();
-            let stdout = table.get::<LuaFunction>("stdout").unwrap();
-            assert!(stdout
-                .call_async::<Option<String>>(())
-                .await
-                .unwrap()
-                .is_some());
-        });
-    }
-
-    #[test]
-    fn test_exec_stderr() {
-        smol::block_on(async {
-            let lua = Lua::new();
-            let table = test_setup_exec(&lua).await.unwrap();
-            let stderr = table.get::<LuaFunction>("stderr").unwrap();
-            // stderr is empty and returns nil
-            assert!(stderr
-                .call_async::<Option<String>>(())
-                .await
-                .unwrap()
-                .is_none());
-        });
-    }
-
-    #[test]
-    fn test_exec_kill() {
-        smol::block_on(async {
-            let lua = Lua::new();
-            let table = test_setup_exec(&lua).await.unwrap();
-            let kill = table.get::<LuaFunction>("kill").unwrap();
-            assert!(kill.call_async::<i32>(()).await.is_ok());
         });
     }
 }
