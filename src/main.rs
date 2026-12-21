@@ -14,6 +14,8 @@ mod errors;
 mod init;
 /// Process management functions
 mod process;
+/// Zombie reaping
+mod reaper;
 /// Unix-specific functions
 mod unix;
 
@@ -111,6 +113,7 @@ async fn lua(args: Vec<String>) -> AppResult<()> {
 fn run(args: Vec<String>) -> AppResult<()> {
     tokio::runtime::LocalRuntime::new()?.block_on(async {
         if args.len() > 1 {
+            reaper::start()?;
             lua(args).await?;
         } else {
             help().await?;

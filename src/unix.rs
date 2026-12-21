@@ -72,6 +72,23 @@ pub async fn kill(pid: i32, sig: i32) -> AppResult<i32> {
     Ok(result)
 }
 
+/// Reap child process and return pid and exit code (or signal + 128 if killed)
+#[allow(unsafe_code)]
+pub fn reap_once() -> Option<(i32, i32)> {
+    let mut status = 0;
+    // SAFETY: `status` is a valid pointer and `WNOHANG` never blocks
+    let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
+    if pid <= 0 {
+        return None;
+    }
+    let code = if libc::WIFSIGNALED(status) {
+        libc::WTERMSIG(status) + 128
+    } else {
+        libc::WEXITSTATUS(status)
+    };
+    Some((pid, code))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

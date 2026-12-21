@@ -105,3 +105,15 @@ fn test_every_fixed_schedule() {
         assert(count > 7)
     "#);
 }
+
+#[test]
+fn test_reap_unregistered_child() {
+    run(r#"
+        local ffi = require('ffi')
+        ffi.cdef('int fork(void); void _exit(int); int kill(int, int);')
+        local pid = ffi.C.fork()
+        if pid == 0 then ffi.C._exit(0) end
+        init.sleep(0.2)
+        assert(ffi.C.kill(pid, 0) == -1)
+    "#);
+}
