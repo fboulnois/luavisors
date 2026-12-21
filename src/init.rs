@@ -8,17 +8,23 @@ async fn pid(_lua: Lua, _: ()) -> LuaResult<u32> {
     Ok(std::process::id())
 }
 
+/// Convert `n` seconds to a duration
+fn secs_to_duration(n: f64) -> LuaResult<std::time::Duration> {
+    std::time::Duration::try_from_secs_f64(n).map_err(LuaError::external)
+}
+
 /// Sleep the Lua runtime for `n` seconds
 async fn sleep(_lua: Lua, n: f64) -> LuaResult<f64> {
-    smol::Timer::after(std::time::Duration::from_secs_f64(n)).await;
+    smol::Timer::after(secs_to_duration(n)?).await;
     Ok(n)
 }
 
 /// Asynchronously call a Lua function every `n` seconds
 async fn every(lua: Lua, (n, func, args): (f64, LuaFunction, LuaMultiValue)) -> LuaResult<()> {
+    let period = secs_to_duration(n)?;
     let weak_lua = lua.weak();
     smol::spawn(async move {
-        let mut timer = smol::Timer::interval(std::time::Duration::from_secs_f64(n));
+        let mut timer = smol::Timer::interval(period);
         while let Some(_instant) = timer.next().await {
             // stop task if the Lua instance has been destroyed
             let Some(_lua) = weak_lua.try_upgrade() else {
@@ -74,12 +80,27 @@ mod tests {
     }
 
     #[test]
+    fn test_sleep_err() {
+        let lua = Lua::new();
+        let result = smol::block_on(sleep(lua, -1.0));
+        assert!(result.is_err());
+    }
+
+    #[test]
     fn test_every() {
         let lua = Lua::new();
         let n = 0.0;
         let func = lua.create_function(|_, ()| Ok(())).unwrap();
         let result = smol::block_on(every(lua, (n, func, LuaMultiValue::new())));
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_every_err() {
+        let lua = Lua::new();
+        let func = lua.create_function(|_, ()| Ok(())).unwrap();
+        let result = smol::block_on(every(lua, (f64::NAN, func, LuaMultiValue::new())));
+        assert!(result.is_err());
     }
 
     #[test]
