@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
-use mlua::{prelude::*, AsChunk};
+use mlua::{chunk::AsChunk, prelude::*};
 
 use crate::{
     errors::{AppResult, NotFoundExt},
