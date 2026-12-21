@@ -14,5 +14,6 @@ license = "MPL-2.0"
 [dependencies]
 async-signal = { version = "0.2" }
 libc = { version = "0.2" }
-mlua = { version = "0.12", features = ["luajit52", "vendored", "async", "send"] }
+mlua = { version = "0.12", features = ["luajit52", "vendored", "async"] }
 smol = { version = "2" }
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }

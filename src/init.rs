@@ -1,5 +1,4 @@
 use mlua::prelude::*;
-use smol::stream::StreamExt;
 
 use crate::{process, unix};
 
@@ -15,17 +14,18 @@ fn secs_to_duration(n: f64) -> LuaResult<std::time::Duration> {
 
 /// Sleep the Lua runtime for `n` seconds
 async fn sleep(_lua: Lua, n: f64) -> LuaResult<f64> {
-    smol::Timer::after(secs_to_duration(n)?).await;
+    tokio::time::sleep(secs_to_duration(n)?).await;
     Ok(n)
 }
 
 /// Asynchronously call a Lua function every `n` seconds
 async fn every(lua: Lua, (n, func, args): (f64, LuaFunction, LuaMultiValue)) -> LuaResult<()> {
-    let period = secs_to_duration(n)?;
+    let period = secs_to_duration(n)?.max(std::time::Duration::from_millis(1));
+    let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
     let weak_lua = lua.weak();
-    smol::spawn(async move {
-        let mut timer = smol::Timer::interval(period);
-        while let Some(_instant) = timer.next().await {
+    tokio::task::spawn_local(async move {
+        loop {
+            interval.tick().await;
             // stop task if the Lua instance has been destroyed
             let Some(_lua) = weak_lua.try_upgrade() else {
                 break;
@@ -34,8 +34,7 @@ async fn every(lua: Lua, (n, func, args): (f64, LuaFunction, LuaMultiValue)) -> 
                 eprintln!("error in 'init.every' task: {}", err);
             }
         }
-    })
-    .detach();
+    });
     Ok(())
 }
 
@@ -66,7 +65,7 @@ mod tests {
     #[test]
     fn test_getpid() {
         let lua = Lua::new();
-        let result = smol::block_on(pid(lua, ()));
+        let result = crate::block_on(pid(lua, ()));
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), std::process::id());
     }
@@ -75,7 +74,7 @@ mod tests {
     fn test_sleep() {
         let lua = Lua::new();
         let n = 0.0;
-        let result = smol::block_on(sleep(lua, n));
+        let result = crate::block_on(sleep(lua, n));
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), n);
     }
@@ -83,7 +82,7 @@ mod tests {
     #[test]
     fn test_sleep_err() {
         let lua = Lua::new();
-        let result = smol::block_on(sleep(lua, -1.0));
+        let result = crate::block_on(sleep(lua, -1.0));
         assert!(result.is_err());
     }
 
@@ -92,7 +91,7 @@ mod tests {
         let lua = Lua::new();
         let n = 0.0;
         let func = lua.create_function(|_, ()| Ok(())).unwrap();
-        let result = smol::block_on(every(lua, (n, func, LuaMultiValue::new())));
+        let result = crate::block_on(every(lua, (n, func, LuaMultiValue::new())));
         assert!(result.is_ok());
     }
 
@@ -100,7 +99,7 @@ mod tests {
     fn test_every_err() {
         let lua = Lua::new();
         let func = lua.create_function(|_, ()| Ok(())).unwrap();
-        let result = smol::block_on(every(lua, (f64::NAN, func, LuaMultiValue::new())));
+        let result = crate::block_on(every(lua, (f64::NAN, func, LuaMultiValue::new())));
         assert!(result.is_err());
     }
 
@@ -117,11 +116,11 @@ mod tests {
                 end
             "#;
         let func = lua.load(code).into_function().unwrap();
-        smol::block_on(async {
+        crate::block_on(async {
             every(lua.clone(), (n, func, LuaMultiValue::new()))
                 .await
                 .unwrap();
-            smol::Timer::after(std::time::Duration::from_millis(20)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             let count: i32 = globals.get("count").unwrap();
             // ensure that function continues to run after error
             assert!(count > 1);
@@ -131,7 +130,7 @@ mod tests {
     #[test]
     fn test_kill() {
         let lua = Lua::new();
-        let result = smol::block_on(kill(lua, (0, 0)));
+        let result = crate::block_on(kill(lua, (0, 0)));
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), 0);
     }
@@ -139,14 +138,14 @@ mod tests {
     #[test]
     fn test_kill_err() {
         let lua = Lua::new();
-        let result = smol::block_on(kill(lua, (0, 1337)));
+        let result = crate::block_on(kill(lua, (0, 1337)));
         assert!(result.is_err());
     }
 
     #[test]
     fn test_init() {
         let lua = Lua::new();
-        let result = smol::block_on(init(lua, ()));
+        let result = crate::block_on(init(lua, ()));
         assert!(result.is_ok());
     }
 }

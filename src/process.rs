@@ -62,9 +62,9 @@ async fn lua_spawn(
 /// Spawn a task to read from a stream
 async fn spawn_stream_task(
     stream: Option<impl AsyncReadExt + Unpin + Send + 'static>,
-) -> Arc<Mutex<Option<smol::Task<std::io::Result<Vec<u8>>>>>> {
+) -> Arc<Mutex<Option<tokio::task::JoinHandle<std::io::Result<Vec<u8>>>>>> {
     let task = stream.map(|mut stream| {
-        smol::spawn(async move {
+        tokio::task::spawn_local(async move {
             let mut data = VecDeque::new();
             let mut buf = [0; 8192];
             loop {
@@ -84,14 +84,15 @@ async fn spawn_stream_task(
 /// Read a stream into a Lua string
 async fn read_stream_task(
     lua: Lua,
-    task: Arc<Mutex<Option<smol::Task<std::io::Result<Vec<u8>>>>>>,
+    task: Arc<Mutex<Option<tokio::task::JoinHandle<std::io::Result<Vec<u8>>>>>>,
 ) -> LuaResult<Result<LuaString, String>> {
     // return an empty string if the stream has already been read
     let Some(task) = task.lock().await.take() else {
         return Ok(Ok(lua.create_string("")?));
     };
     match task.await {
-        Ok(data) => Ok(Ok(lua.create_string(&data)?)),
+        Ok(Ok(data)) => Ok(Ok(lua.create_string(&data)?)),
+        Ok(Err(err)) => Ok(Err(err.to_string())),
         Err(err) => Ok(Err(err.to_string())),
     }
 }
@@ -100,7 +101,7 @@ async fn read_stream_task(
 fn child_table(lua: &Lua, child: Child) -> LuaResult<LuaTable> {
     let child = Arc::new(RwLock::new(child));
 
-    smol::spawn(forward_signals(child.clone())).detach();
+    tokio::task::spawn_local(forward_signals(child.clone()));
 
     let result = lua.create_table()?;
 
@@ -190,7 +191,7 @@ mod tests {
 
     #[test]
     fn test_spawn_stream_task_none() {
-        smol::block_on(async {
+        crate::block_on(async {
             let lua = Lua::new();
             let task = spawn_stream_task(None::<smol::io::Empty>).await;
             let data = read_stream_task(lua.clone(), task).await.unwrap();
@@ -200,17 +201,17 @@ mod tests {
 
     #[test]
     fn test_spawn_stream_task_max_output() {
-        smol::block_on(async {
+        crate::block_on(async {
             let input: Vec<u8> = (0..MAX_OUTPUT_BYTES + 1000).map(|i| i as u8).collect();
             let task = spawn_stream_task(Some(smol::io::Cursor::new(input.clone()))).await;
-            let data = task.lock().await.take().unwrap().await.unwrap();
+            let data = task.lock().await.take().unwrap().await.unwrap().unwrap();
             assert_eq!(data, input[1000..]);
         });
     }
 
     #[test]
     fn test_read_stream_none() {
-        smol::block_on(async {
+        crate::block_on(async {
             let lua = Lua::new();
             let none = Arc::new(Mutex::new(None));
             let data = read_stream_task(lua.clone(), none).await.unwrap();

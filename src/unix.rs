@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     fn test_signal_wait() {
-        smol::block_on(async {
+        crate::block_on(async {
             assert!(signal_wait().await.is_ok());
         });
     }
@@ -105,7 +105,7 @@ mod tests {
     #[test]
     fn test_kill_ok() {
         let pid = std::process::id() as i32;
-        smol::block_on(async {
+        crate::block_on(async {
             assert!(kill(pid, 0).await.is_ok());
         });
     }
@@ -113,7 +113,7 @@ mod tests {
     #[test]
     fn test_kill_err() {
         let pid = std::process::id() as i32;
-        smol::block_on(async {
+        crate::block_on(async {
             assert!(kill(pid, 1337).await.is_err());
         });
     }

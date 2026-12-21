@@ -109,7 +109,7 @@ async fn lua(args: Vec<String>) -> AppResult<()> {
 
 /// Execute the program with command line arguments
 fn run(args: Vec<String>) -> AppResult<()> {
-    smol::block_on(async {
+    tokio::runtime::LocalRuntime::new()?.block_on(async {
         if args.len() > 1 {
             lua(args).await?;
         } else {
@@ -117,6 +117,14 @@ fn run(args: Vec<String>) -> AppResult<()> {
         }
         Ok(())
     })
+}
+
+/// Run a future to completion on a single-threaded Tokio runtime for tests
+#[cfg(test)]
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::LocalRuntime::new()
+        .unwrap()
+        .block_on(future)
 }
 
 /// Main program entrypoint
@@ -149,14 +157,14 @@ mod tests {
 
     #[test]
     fn test_help() {
-        smol::block_on(async {
+        crate::block_on(async {
             help().await.unwrap();
         });
     }
 
     #[test]
     fn test_parse_args_path() {
-        smol::block_on(async {
+        crate::block_on(async {
             let lua = Lua::new();
             let script = "test.lua";
             let args = vec!["test".to_string(), script.to_string()];
@@ -169,7 +177,7 @@ mod tests {
 
     #[test]
     fn test_parse_args_file() {
-        smol::block_on(async {
+        crate::block_on(async {
             let lua = Lua::new();
             let args = vec!["test".to_string(), "Cargo.toml".to_string()];
             let (chunk, _table) = parse_args(&lua, args).await.unwrap();
@@ -179,7 +187,7 @@ mod tests {
 
     #[test]
     fn test_parse_args_code_with_lua_arg() {
-        smol::block_on(async {
+        crate::block_on(async {
             let lua = Lua::new();
             let script = "print(...)";
             let args = vec!["test".to_string(), script.to_string(), "x.lua".to_string()];
@@ -192,7 +200,7 @@ mod tests {
 
     #[test]
     fn test_parse_args_code() {
-        smol::block_on(async {
+        crate::block_on(async {
             let lua = Lua::new();
             let script = "print('hello world')";
             let args = vec!["test".to_string(), script.to_string()];
@@ -205,7 +213,7 @@ mod tests {
 
     #[test]
     fn test_unsafe_lua() {
-        smol::block_on(async {
+        crate::block_on(async {
             let lua = unsafe_lua().await;
             assert!(lua.load("assert(require('ffi'))").exec().is_ok());
         });
@@ -213,7 +221,7 @@ mod tests {
 
     #[test]
     fn test_lua_core() {
-        smol::block_on(async {
+        crate::block_on(async {
             let code = "function add(a, b) return a + b end; add(1, 2)";
             let args = vec!["test".to_string(), code.to_string()];
             assert!(lua(args).await.is_ok());
@@ -222,7 +230,7 @@ mod tests {
 
     #[test]
     fn test_lua_code_error_name() {
-        smol::block_on(async {
+        crate::block_on(async {
             let args = vec!["test".to_string(), "error('boom')".to_string()];
             let err = lua(args).await.unwrap_err().to_string();
             assert!(err.contains("(command line):1: boom"));
@@ -231,7 +239,7 @@ mod tests {
 
     #[test]
     fn test_lua_path_error_name() {
-        smol::block_on(async {
+        crate::block_on(async {
             let args = vec!["test".to_string(), "Cargo.toml".to_string()];
             let err = lua(args).await.unwrap_err().to_string();
             assert!(err.contains("Cargo.toml:1:"));

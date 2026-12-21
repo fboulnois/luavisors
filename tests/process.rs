@@ -95,3 +95,13 @@ fn test_spawn_output() {
 fn test_spawn_no_stdout() {
     run("assert(init.spawn('true').stdout == nil)");
 }
+
+#[test]
+fn test_every_fixed_schedule() {
+    run(r#"
+        local count = 0
+        init.every(0.1, function() count = count + 1; init.sleep(0.08) end)
+        init.sleep(1.05)
+        assert(count > 7)
+    "#);
+}
