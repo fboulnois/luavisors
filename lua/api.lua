@@ -16,7 +16,7 @@ print('child1 pid:', child1:pid())
 print('child1 stdout:', child1:stdout())
 
 -- Check that no error occurred
-print('child1 stderr is empty:', child1:stderr() == nil)
+print('child1 stderr is empty:', child1:stderr() == '')
 
 -- Check that process exited with code 0
 print('child1 exited normally:', child1:status() == 0)

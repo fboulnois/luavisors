@@ -47,11 +47,16 @@ fn test_exec_stdout() {
 }
 
 #[test]
+fn test_exec_stdout_one_value() {
+    run("assert(select('#', init.exec('printf', 'out'):stdout()) == 1)");
+}
+
+#[test]
 fn test_exec_stdout_twice() {
     run(r#"
         local child = init.exec('printf', 'out')
         assert(child:stdout() == 'out')
-        assert(not pcall(child.stdout, child))
+        assert(child:stdout() == '')
     "#);
 }
 
@@ -62,7 +67,7 @@ fn test_exec_stderr() {
 
 #[test]
 fn test_exec_stderr_empty() {
-    run("assert(init.exec('true'):stderr() == nil)");
+    run("assert(init.exec('true'):stderr() == '')");
 }
 
 #[test]

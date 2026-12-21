@@ -66,15 +66,15 @@ async fn spawn_stream_task(
 async fn read_stream_task(
     lua: Lua,
     task: Arc<Mutex<Option<smol::Task<std::io::Result<Vec<u8>>>>>>,
-) -> LuaResult<LuaValue> {
-    let task = task.lock().await.take().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, "stream already consumed")
-    })?;
-    let data = task.await?;
-    if data.is_empty() {
-        return Ok(LuaValue::Nil);
+) -> LuaResult<Result<LuaString, String>> {
+    // return an empty string if the stream has already been read
+    let Some(task) = task.lock().await.take() else {
+        return Ok(Ok(lua.create_string("")?));
+    };
+    match task.await {
+        Ok(data) => Ok(Ok(lua.create_string(&data)?)),
+        Err(err) => Ok(Err(err.to_string())),
     }
-    Ok(LuaValue::String(lua.create_string(&data)?))
 }
 
 /// Asynchronously execute a command in Lua
@@ -160,8 +160,8 @@ mod tests {
         smol::block_on(async {
             let lua = Lua::new();
             let task = spawn_stream_task(None::<smol::io::Empty>).await;
-            let result = read_stream_task(lua, task).await;
-            assert!(result.is_err());
+            let data = read_stream_task(lua.clone(), task).await.unwrap();
+            assert_eq!(data.unwrap(), "");
         });
     }
 
@@ -170,8 +170,8 @@ mod tests {
         smol::block_on(async {
             let lua = Lua::new();
             let none = Arc::new(Mutex::new(None));
-            let result = read_stream_task(lua.clone(), none).await;
-            assert!(result.is_err());
+            let data = read_stream_task(lua.clone(), none).await.unwrap();
+            assert_eq!(data.unwrap(), "");
         });
     }
 }
