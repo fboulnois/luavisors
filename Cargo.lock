@@ -343,6 +343,7 @@ name = "luavisors"
 version = "1.2.0"
 dependencies = [
  "async-signal",
+ "libc",
  "mlua",
  "smol",
 ]

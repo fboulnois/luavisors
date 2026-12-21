@@ -60,13 +60,6 @@ pub async fn signal_wait() -> AppResult<Signals> {
     Ok(Signals::new(valid_signals())?)
 }
 
-/// Wrap the C `kill` function
-mod libc {
-    extern "C" {
-        pub fn kill(pid: i32, sig: i32) -> i32;
-    }
-}
-
 /// Send a signal to a process
 #[allow(unsafe_code)]
 pub async fn kill(pid: i32, sig: i32) -> AppResult<i32> {
