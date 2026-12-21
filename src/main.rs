@@ -35,8 +35,15 @@ enum Chunk {
     Path(std::path::PathBuf),
 }
 
-/// Convert Lua chunk to bytes
+/// Convert Lua chunk to a named source of bytes
 impl AsChunk for Chunk {
+    fn name(&self) -> Option<String> {
+        match self {
+            Chunk::Code(_) => Some("=(command line)".to_string()),
+            Chunk::Path(path) => path.name(),
+        }
+    }
+
     fn source<'a>(&self) -> std::io::Result<std::borrow::Cow<'a, [u8]>>
     where
         Self: 'a,
@@ -210,6 +217,24 @@ mod tests {
             let code = "function add(a, b) return a + b end; add(1, 2)";
             let args = vec!["test".to_string(), code.to_string()];
             assert!(lua(args).await.is_ok());
+        });
+    }
+
+    #[test]
+    fn test_lua_code_error_name() {
+        smol::block_on(async {
+            let args = vec!["test".to_string(), "error('boom')".to_string()];
+            let err = lua(args).await.unwrap_err().to_string();
+            assert!(err.contains("(command line):1: boom"));
+        });
+    }
+
+    #[test]
+    fn test_lua_path_error_name() {
+        smol::block_on(async {
+            let args = vec!["test".to_string(), "Cargo.toml".to_string()];
+            let err = lua(args).await.unwrap_err().to_string();
+            assert!(err.contains("Cargo.toml:1:"));
         });
     }
 
