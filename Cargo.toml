@@ -1,7 +1,7 @@
 [package]
 name = "luavisors"
 version = "1.2.0"
-edition = "2021"
+edition = "2024"
 rust-version = "1.90"
 authors = [ "fboulnois <fboulnois@users.noreply.github.com>" ]
 description = "A minimal process supervisor for containers using Rust and Lua"
