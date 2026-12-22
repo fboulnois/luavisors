@@ -54,7 +54,7 @@ pub async fn init(lua: Lua, _: ()) -> LuaResult<LuaTable> {
     init.set("pid", lua.create_async_function(pid)?)?;
     init.set("sleep", lua.create_async_function(sleep)?)?;
     init.set("every", lua.create_async_function(every)?)?;
-    init.set("signal", lua.create_table_from(unix::signal_table())?)?;
+    init.set("signal", lua.create_table_from(unix::SIGNAL_TABLE)?)?;
     Ok(init)
 }
 

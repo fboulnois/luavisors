@@ -8,27 +8,16 @@ use std::{
 };
 
 use mlua::prelude::*;
-use smol::stream::StreamExt;
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
     net::unix::pipe,
     task::JoinHandle,
 };
 
-use crate::{errors::AppResult, reaper, unix};
+use crate::reaper;
 
 /// Maximum number of bytes kept from each child process stream
 const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
-
-/// Forward signals to the child process
-async fn forward_signals(pid: i32) -> AppResult<()> {
-    let mut signals = unix::signal_wait().await?;
-    while let Some(signal) = signals.next().await {
-        let sig = signal? as i32;
-        reaper::signal_child(pid, sig).await?;
-    }
-    Ok(())
-}
 
 /// Spawn a new process asynchronously, optionally capturing its output
 async fn spawn_child<S, I>(program: S, args: I, capture: bool) -> std::io::Result<Child>
@@ -115,8 +104,6 @@ fn child_table(lua: &Lua, child: &Child) -> LuaResult<LuaTable> {
 
     // register before yielding to avoid missing the exit code
     let status = reaper::register(pid);
-
-    tokio::task::spawn_local(forward_signals(pid));
 
     let result = lua.create_table()?;
 

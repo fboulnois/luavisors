@@ -1,63 +1,50 @@
-use async_signal::{Signal, Signals};
-
 use crate::errors::AppResult;
 
 /// Table of standard signals
-pub static SIGNAL_TABLE: [(&str, Signal); 29] = [
-    ("SIGHUP", Signal::Hup),
-    ("SIGINT", Signal::Int),
-    ("SIGQUIT", Signal::Quit),
-    ("SIGILL", Signal::Ill),
-    ("SIGTRAP", Signal::Trap),
-    ("SIGABRT", Signal::Abort),
-    ("SIGBUS", Signal::Bus),
-    ("SIGFPE", Signal::Fpe),
-    ("SIGKILL", Signal::Kill),
-    ("SIGUSR1", Signal::Usr1),
-    ("SIGSEGV", Signal::Segv),
-    ("SIGUSR2", Signal::Usr2),
-    ("SIGPIPE", Signal::Pipe),
-    ("SIGALRM", Signal::Alarm),
-    ("SIGTERM", Signal::Term),
-    ("SIGCHLD", Signal::Child),
-    ("SIGCONT", Signal::Cont),
-    ("SIGSTOP", Signal::Stop),
-    ("SIGTSTP", Signal::Tstp),
-    ("SIGTTIN", Signal::Ttin),
-    ("SIGTTOU", Signal::Ttou),
-    ("SIGURG", Signal::Urg),
-    ("SIGXCPU", Signal::Xcpu),
-    ("SIGXFSZ", Signal::Xfsz),
-    ("SIGVTALRM", Signal::Vtalarm),
-    ("SIGPROF", Signal::Prof),
-    ("SIGWINCH", Signal::Winch),
-    ("SIGIO", Signal::Io),
-    ("SIGSYS", Signal::Sys),
+pub static SIGNAL_TABLE: [(&str, i32); 29] = [
+    ("SIGHUP", libc::SIGHUP),
+    ("SIGINT", libc::SIGINT),
+    ("SIGQUIT", libc::SIGQUIT),
+    ("SIGILL", libc::SIGILL),
+    ("SIGTRAP", libc::SIGTRAP),
+    ("SIGABRT", libc::SIGABRT),
+    ("SIGBUS", libc::SIGBUS),
+    ("SIGFPE", libc::SIGFPE),
+    ("SIGKILL", libc::SIGKILL),
+    ("SIGUSR1", libc::SIGUSR1),
+    ("SIGSEGV", libc::SIGSEGV),
+    ("SIGUSR2", libc::SIGUSR2),
+    ("SIGPIPE", libc::SIGPIPE),
+    ("SIGALRM", libc::SIGALRM),
+    ("SIGTERM", libc::SIGTERM),
+    ("SIGCHLD", libc::SIGCHLD),
+    ("SIGCONT", libc::SIGCONT),
+    ("SIGSTOP", libc::SIGSTOP),
+    ("SIGTSTP", libc::SIGTSTP),
+    ("SIGTTIN", libc::SIGTTIN),
+    ("SIGTTOU", libc::SIGTTOU),
+    ("SIGURG", libc::SIGURG),
+    ("SIGXCPU", libc::SIGXCPU),
+    ("SIGXFSZ", libc::SIGXFSZ),
+    ("SIGVTALRM", libc::SIGVTALRM),
+    ("SIGPROF", libc::SIGPROF),
+    ("SIGWINCH", libc::SIGWINCH),
+    ("SIGIO", libc::SIGIO),
+    ("SIGSYS", libc::SIGSYS),
 ];
 
-/// Convert `SIGNAL_TABLE` to a table which is usable in Lua
-pub fn signal_table() -> Vec<(&'static str, i32)> {
-    SIGNAL_TABLE
-        .into_iter()
-        .map(|(name, signal)| (name, signal as i32))
-        .collect()
-}
-
-/// `SIGNAL_TABLE` without signals that cannot be caught
-pub fn valid_signals() -> Vec<Signal> {
+/// `SIGNAL_TABLE` without signals that cannot be caught or must not be forwarded
+pub fn valid_signals() -> Vec<i32> {
     let mut signals = Vec::new();
     for (_name, signal) in SIGNAL_TABLE.into_iter() {
         match signal {
-            Signal::Kill | Signal::Stop | Signal::Ill | Signal::Fpe | Signal::Segv => continue,
+            libc::SIGKILL | libc::SIGSTOP | libc::SIGILL | libc::SIGFPE | libc::SIGSEGV => continue,
+            // reaper handles `SIGCHLD`; `SIGPIPE` is relevant for our own output
+            libc::SIGCHLD | libc::SIGPIPE => continue,
             _ => signals.push(signal),
         }
     }
     signals
-}
-
-/// Wait for valid signals
-pub async fn signal_wait() -> AppResult<Signals> {
-    Ok(Signals::new(valid_signals())?)
 }
 
 /// Send a signal to a process
@@ -96,27 +83,16 @@ mod tests {
     #[test]
     fn test_signal_table() {
         assert_eq!(SIGNAL_TABLE.len(), 29);
-    }
-
-    #[test]
-    fn test_signal_table_fn() {
-        let signals = signal_table();
-        assert_eq!(signals.len(), 29);
-        assert!(signals.contains(&("SIGKILL", 9)));
+        assert!(SIGNAL_TABLE.contains(&("SIGKILL", 9)));
     }
 
     #[test]
     fn test_valid_signals() {
         let signals = valid_signals();
-        assert_eq!(signals.len(), 24);
-        assert!(!signals.contains(&Signal::Kill));
-    }
-
-    #[test]
-    fn test_signal_wait() {
-        crate::block_on(async {
-            assert!(signal_wait().await.is_ok());
-        });
+        assert_eq!(signals.len(), 22);
+        assert!(!signals.contains(&libc::SIGKILL));
+        assert!(!signals.contains(&libc::SIGCHLD));
+        assert!(!signals.contains(&libc::SIGPIPE));
     }
 
     #[test]

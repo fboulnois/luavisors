@@ -14,7 +14,7 @@ mod errors;
 mod init;
 /// Process management functions
 mod process;
-/// Zombie reaping
+/// Zombie reaping and signal forwarding
 mod reaper;
 /// Unix-specific functions
 mod unix;

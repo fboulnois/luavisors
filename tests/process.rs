@@ -1,4 +1,7 @@
-use std::process::Command;
+use std::{
+    io::{BufRead, BufReader},
+    process::{Command, Stdio},
+};
 
 /// Run Lua code with the `init` module using the `luavisors` binary
 fn run(code: &str) -> String {
@@ -116,4 +119,28 @@ fn test_reap_unregistered_child() {
         init.sleep(0.2)
         assert(ffi.C.kill(pid, 0) == -1)
     "#);
+}
+
+#[test]
+fn test_forward_signal() {
+    let code = r#"
+        local init = require('init')
+        local child = init.spawn('sh', '-c', 'trap "exit 7" USR1; echo ready; while :; do sleep 0.1; done')
+        print(child:status())
+    "#;
+    let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
+        .arg(code)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(process.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    assert_eq!(line, "ready\n");
+    // SAFETY: the pid belongs to the luavisors process started above
+    unsafe { libc::kill(process.id() as i32, libc::SIGUSR1) };
+    line.clear();
+    stdout.read_line(&mut line).unwrap();
+    assert_eq!(line, "7\n");
+    assert!(process.wait().unwrap().success());
 }
