@@ -126,6 +126,11 @@ When `luavisors` receives `SIGTERM` or `SIGINT`, it forwards the signal and
 refuses to start new child processes. Once all registered child processes have
 terminated, it exits with the signal number + 128.
 
+`luavisors` reaps all terminated child processes, including those not started
+through `init`. For processes started through other APIs (such as `io.popen`),
+the exit status may be unavailable if the script yields to the runtime. Use
+`init.exec` to reliably capture output and exit status.
+
 ## Development
 
 ### Building
