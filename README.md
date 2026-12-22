@@ -37,7 +37,8 @@ processes.
 
 Each child process starts in a separate process group with standard input set to
 `/dev/null`. Signals are forwarded to the whole process group, including
-subprocesses started by the child.
+subprocesses started by the child. When the script exits, any remaining child
+processes are sent `SIGTERM`; calling `os.exit` bypasses this cleanup.
 
 To run a Lua script with `luavisors`, pass either the script path or the script
 itself as a string followed by any additional arguments:

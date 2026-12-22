@@ -38,7 +38,7 @@ fn reap() {
 }
 
 /// Send a signal to the process groups of all registered child processes
-async fn signal_all(sig: i32) {
+pub async fn signal_all(sig: i32) {
     let pids: Vec<i32> = CHILDREN.with_borrow(|children| children.keys().copied().collect());
     for pid in pids {
         let _ = unix::kill(-pid, sig).await;

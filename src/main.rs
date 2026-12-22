@@ -114,7 +114,9 @@ fn run(args: Vec<String>) -> AppResult<()> {
     tokio::runtime::LocalRuntime::new()?.block_on(async {
         if args.len() > 1 {
             reaper::start()?;
-            lua(args).await?;
+            let result = lua(args).await;
+            reaper::signal_all(libc::SIGTERM).await;
+            result?;
         } else {
             help().await?;
         }

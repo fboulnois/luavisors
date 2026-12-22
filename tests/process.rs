@@ -197,3 +197,36 @@ fn test_exec_stdin_null() {
     let _stdin = process.stdin.take();
     assert!(process.wait().unwrap().success());
 }
+
+#[test]
+fn test_terminate_children_on_exit() {
+    for end in ["", "error('boom')"] {
+        let code = format!(
+            "local init = require('init')
+            init.spawn('sh', '-c', 'echo $$; exec sleep 30')
+            init.sleep(0.2)
+            {end}"
+        );
+        let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
+            .arg(code)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdout = BufReader::new(process.stdout.take().unwrap());
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        process.wait().unwrap();
+        let pid: i32 = line.trim().parse().unwrap();
+        let stat = format!("/proc/{pid}/stat");
+        let start = Instant::now();
+        // wait until the child process is gone or becomes a zombie
+        while let Ok(stat) = std::fs::read_to_string(&stat) {
+            if stat.contains(") Z ") {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
