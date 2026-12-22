@@ -1,7 +1,6 @@
 use std::{
     cell::RefCell,
     collections::VecDeque,
-    ffi::OsStr,
     os::{fd::OwnedFd, unix::process::CommandExt},
     process::{Child, Command, Stdio},
     rc::Rc,
@@ -19,30 +18,8 @@ use crate::reaper;
 /// Maximum number of bytes kept from each child process stream
 const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 
-/// Spawn a new process asynchronously, optionally capturing its output
-async fn spawn_child<S, I>(program: S, args: I, capture: bool) -> std::io::Result<Child>
-where
-    S: AsRef<OsStr>,
-    I: IntoIterator<Item = S>,
-{
-    let mut cmd = Command::new(&program);
-    cmd.args(args).process_group(0).stdin(Stdio::null());
-    if capture {
-        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    }
-    cmd.spawn()
-}
-
-/// Spawn a new process from Lua
-async fn lua_spawn(
-    _lua: &Lua,
-    cmd: String,
-    args: LuaMultiValue,
-    capture: bool,
-) -> LuaResult<Child> {
-    if reaper::shutting_down() {
-        return Err(LuaError::runtime("cannot start a process while shutting down"));
-    }
+/// Convert Lua command arguments to a flat vector of strings
+fn lua_args(args: LuaMultiValue) -> LuaResult<Vec<String>> {
     let mut vargs = Vec::new();
     for arg in args {
         match arg {
@@ -53,7 +30,22 @@ async fn lua_spawn(
             _ => vargs.push(arg.to_string()?),
         }
     }
-    Ok(spawn_child(cmd, vargs, capture).await?)
+    Ok(vargs)
+}
+
+/// Spawn a new process, optionally capturing its output
+fn spawn_child(program: &str, args: &[String], capture: bool) -> LuaResult<Child> {
+    if reaper::shutting_down() {
+        return Err(LuaError::runtime(
+            "cannot start a process while shutting down",
+        ));
+    }
+    let mut cmd = Command::new(program);
+    cmd.args(args).process_group(0).stdin(Stdio::null());
+    if capture {
+        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    }
+    Ok(cmd.spawn()?)
 }
 
 /// Convert a process stream into an asynchronous pipe
@@ -147,14 +139,14 @@ fn child_table(lua: &Lua, child: &Child) -> LuaResult<LuaTable> {
 
 /// Asynchronously spawn a command in Lua without capturing its output
 pub async fn spawn(lua: Lua, (cmd, args): (String, LuaMultiValue)) -> LuaResult<LuaTable> {
-    let child = lua_spawn(&lua, cmd, args, false).await?;
+    let child = spawn_child(&cmd, &lua_args(args)?, false)?;
 
     child_table(&lua, &child)
 }
 
 /// Asynchronously execute a command in Lua and capture its output
 pub async fn exec(lua: Lua, (cmd, args): (String, LuaMultiValue)) -> LuaResult<LuaTable> {
-    let mut child = lua_spawn(&lua, cmd, args, true).await?;
+    let mut child = spawn_child(&cmd, &lua_args(args)?, true)?;
 
     let result = child_table(&lua, &child)?;
 
@@ -185,6 +177,23 @@ pub async fn exec(lua: Lua, (cmd, args): (String, LuaMultiValue)) -> LuaResult<L
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_lua_args() {
+        let lua = Lua::new();
+        let args = lua.load("return 'a', 1").eval::<LuaMultiValue>().unwrap();
+        assert_eq!(lua_args(args).unwrap(), ["a", "1"]);
+    }
+
+    #[test]
+    fn test_lua_args_with_table() {
+        let lua = Lua::new();
+        let args = lua
+            .load("return 'a', { 'b', 2 }")
+            .eval::<LuaMultiValue>()
+            .unwrap();
+        assert_eq!(lua_args(args).unwrap(), ["a", "b", "2"]);
+    }
 
     #[test]
     fn test_spawn_stream_task_none() {
