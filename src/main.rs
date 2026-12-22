@@ -109,12 +109,24 @@ async fn lua(args: Vec<String>) -> AppResult<()> {
     Ok(())
 }
 
+/// Keep runtime alive until all child processes terminate during shutdown
+async fn wait_for_shutdown(result: &AppResult<()>) {
+    if reaper::shutting_down() {
+        if let Err(err) = result {
+            eprintln!("{}", err);
+        }
+        // yield indefinitely until the reaper exits
+        std::future::pending::<()>().await;
+    }
+}
+
 /// Execute the program with command line arguments
 fn run(args: Vec<String>) -> AppResult<()> {
     tokio::runtime::LocalRuntime::new()?.block_on(async {
         if args.len() > 1 {
             reaper::start()?;
             let result = lua(args).await;
+            wait_for_shutdown(&result).await;
             reaper::signal_all(libc::SIGTERM).await;
             result?;
         } else {

@@ -281,3 +281,32 @@ fn test_exit_after_children() {
     assert!(start.elapsed() > Duration::from_millis(400));
     assert!(start.elapsed() < Duration::from_secs(5));
 }
+
+#[test]
+fn test_exit_after_script_during_shutdown() {
+    for end in ["", "init.spawn('true')"] {
+        let code = format!(
+            "local init = require('init')
+            init.spawn('sh', '-c', 'trap \"sleep 1; exit 0\" TERM; echo ready; while :; do sleep 0.1; done')
+            init.sleep(0.5)
+            {end}"
+        );
+        let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
+            .arg(code)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdout = BufReader::new(process.stdout.take().unwrap());
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        assert_eq!(line, "ready\n");
+        let start = Instant::now();
+        // SAFETY: the pid belongs to the luavisors process started above
+        unsafe { libc::kill(process.id() as i32, libc::SIGTERM) };
+        // verify children finish shutting down before the process exits
+        assert_eq!(process.wait().unwrap().code(), Some(143));
+        assert!(start.elapsed() > Duration::from_millis(800));
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+}
