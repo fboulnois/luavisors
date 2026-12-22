@@ -1,6 +1,7 @@
 use std::{
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
     process::{Command, Stdio},
+    time::{Duration, Instant},
 };
 
 /// Run Lua code with the `init` module using the `luavisors` binary
@@ -142,5 +143,57 @@ fn test_forward_signal() {
     line.clear();
     stdout.read_line(&mut line).unwrap();
     assert_eq!(line, "7\n");
+    assert!(process.wait().unwrap().success());
+}
+
+#[test]
+fn test_exec_kill_group() {
+    let start = Instant::now();
+    run(r#"
+        local child = init.exec('sh', '-c', 'sleep 30; true')
+        init.sleep(0.2)
+        child:kill()
+        assert(child:stdout() == '')
+    "#);
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn test_forward_signal_group() {
+    let code = r#"
+        local init = require('init')
+        local child = init.spawn('sh', '-c', 'sleep 30 & echo ready; wait')
+        print(child:status())
+    "#;
+    let start = Instant::now();
+    let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
+        .arg(code)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(process.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    assert_eq!(line, "ready\n");
+    // SAFETY: the pid belongs to the luavisors process started above
+    unsafe { libc::kill(process.id() as i32, libc::SIGUSR1) };
+    line.clear();
+    stdout.read_to_string(&mut line).unwrap();
+    assert_eq!(line, "138\n"); // 128 + SIGUSR1 (10)
+    // verify that sleep does not keep stdout open for 30 seconds
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(process.wait().unwrap().success());
+}
+
+#[test]
+fn test_exec_stdin_null() {
+    let code = "assert(require('init').exec('cat'):stdout() == '')";
+    let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
+        .arg(code)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // keep stdin open to verify that `cat` does not block
+    let _stdin = process.stdin.take();
     assert!(process.wait().unwrap().success());
 }

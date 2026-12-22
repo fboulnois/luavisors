@@ -19,10 +19,10 @@ pub fn register(pid: i32) -> watch::Receiver<Option<i32>> {
     rx
 }
 
-/// Send a signal only if the child is still registered
+/// Send a signal to the process group of a registered child
 pub async fn signal_child(pid: i32, sig: i32) -> AppResult<()> {
     if CHILDREN.with_borrow(|children| children.contains_key(&pid)) {
-        unix::kill(pid, sig).await?;
+        unix::kill(-pid, sig).await?;
     }
     Ok(())
 }
@@ -37,11 +37,11 @@ fn reap() {
     }
 }
 
-/// Send a signal to all registered child processes
+/// Send a signal to the process groups of all registered child processes
 async fn signal_all(sig: i32) {
     let pids: Vec<i32> = CHILDREN.with_borrow(|children| children.keys().copied().collect());
     for pid in pids {
-        let _ = unix::kill(pid, sig).await;
+        let _ = unix::kill(-pid, sig).await;
     }
 }
 

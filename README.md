@@ -35,6 +35,10 @@ container, but can also be run as a standalone process supervisor. Like other
 process supervisors, it will forward signals to child processes and reap zombie
 processes.
 
+Each child process starts in a separate process group with standard input set to
+`/dev/null`. Signals are forwarded to the whole process group, including
+subprocesses started by the child.
+
 To run a Lua script with `luavisors`, pass either the script path or the script
 itself as a string followed by any additional arguments:
 
@@ -85,7 +89,7 @@ child:stderr()
 -- Get the child process status, or signal + 128 if killed by a signal
 child:status()
 
--- Kill the child process directly
+-- Kill the child process and its process group
 child:kill()
 
 -- Standard signals are available in the `signal` table

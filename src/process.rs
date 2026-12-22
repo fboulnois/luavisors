@@ -2,7 +2,7 @@ use std::{
     cell::RefCell,
     collections::VecDeque,
     ffi::OsStr,
-    os::fd::OwnedFd,
+    os::{fd::OwnedFd, unix::process::CommandExt},
     process::{Child, Command, Stdio},
     rc::Rc,
 };
@@ -26,7 +26,7 @@ where
     I: IntoIterator<Item = S>,
 {
     let mut cmd = Command::new(&program);
-    cmd.args(args);
+    cmd.args(args).process_group(0).stdin(Stdio::null());
     if capture {
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     }
