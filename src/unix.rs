@@ -56,7 +56,7 @@ pub fn valid_signals() -> Vec<i32> {
 
 /// Send a signal to a process
 #[allow(unsafe_code)]
-pub async fn kill(pid: i32, sig: i32) -> AppResult<i32> {
+pub fn kill(pid: i32, sig: i32) -> AppResult<i32> {
     // SAFETY: safe because an invalid pid or signal will return an error
     let result = unsafe { libc::kill(pid, sig) };
     let error = std::io::Error::last_os_error();
@@ -107,16 +107,12 @@ mod tests {
     #[test]
     fn test_kill_ok() {
         let pid = std::process::id() as i32;
-        crate::block_on(async {
-            assert!(kill(pid, 0).await.is_ok());
-        });
+        assert!(kill(pid, 0).is_ok());
     }
 
     #[test]
     fn test_kill_err() {
         let pid = std::process::id() as i32;
-        crate::block_on(async {
-            assert!(kill(pid, 1337).await.is_err());
-        });
+        assert!(kill(pid, 1337).is_err());
     }
 }

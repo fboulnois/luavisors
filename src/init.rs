@@ -40,9 +40,7 @@ async fn every(lua: Lua, (n, func, args): (f64, LuaFunction, LuaMultiValue)) -> 
 
 /// Send a signal to a process from Lua
 async fn kill(_lua: Lua, (pid, sig): (i32, i32)) -> LuaResult<i32> {
-    unix::kill(pid, sig)
-        .await
-        .map_err(|err| LuaError::runtime(err))
+    unix::kill(pid, sig).map_err(|err| LuaError::runtime(err))
 }
 
 /// Return the `init` Lua module

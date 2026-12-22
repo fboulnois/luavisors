@@ -20,7 +20,7 @@ mod reaper;
 mod unix;
 
 /// Print usage information
-async fn help() -> AppResult<()> {
+fn help() -> AppResult<()> {
     let path = std::env::current_exe()?;
     let exe = path
         .file_name()
@@ -68,7 +68,7 @@ impl std::fmt::Display for Chunk {
 }
 
 /// Parse command line arguments
-async fn parse_args(lua: &Lua, args: Vec<String>) -> AppResult<(Chunk, LuaTable)> {
+fn parse_args(lua: &Lua, args: Vec<String>) -> AppResult<(Chunk, LuaTable)> {
     // check if first argument is a lua script or a code chunk
     let path = std::path::PathBuf::from(&args[1]);
     let chunk = if path.is_file() || args[1].ends_with(".lua") {
@@ -87,14 +87,14 @@ async fn parse_args(lua: &Lua, args: Vec<String>) -> AppResult<(Chunk, LuaTable)
 
 /// Create a new Lua state which allows unsafe code
 #[allow(unsafe_code)]
-async fn unsafe_lua() -> Lua {
+fn unsafe_lua() -> Lua {
     // SAFETY: allows use of the luajit ffi and c modules
     unsafe { Lua::unsafe_new() }
 }
 
 /// Initialize Lua state with `init` module and `arg` table and run the chunk
 async fn lua(args: Vec<String>) -> AppResult<()> {
-    let lua = unsafe_lua().await;
+    let lua = unsafe_lua();
     // add init table to package preload
     let preload = lua
         .globals()
@@ -102,7 +102,7 @@ async fn lua(args: Vec<String>) -> AppResult<()> {
         .get::<LuaTable>("preload")?;
     preload.set("init", lua.create_async_function(init)?)?;
     // parse command line arguments
-    let (chunk, arg) = parse_args(&lua, args).await?;
+    let (chunk, arg) = parse_args(&lua, args)?;
     lua.globals().set("arg", arg)?;
     // load and execute the lua script
     lua.load(chunk).exec_async().await?;
@@ -127,10 +127,10 @@ fn run(args: Vec<String>) -> AppResult<()> {
             reaper::start()?;
             let result = lua(args).await;
             wait_for_shutdown(&result).await;
-            reaper::signal_all(libc::SIGTERM).await;
+            reaper::signal_all(libc::SIGTERM);
             result?;
         } else {
-            help().await?;
+            help()?;
         }
         Ok(())
     })
@@ -174,66 +174,54 @@ mod tests {
 
     #[test]
     fn test_help() {
-        crate::block_on(async {
-            help().await.unwrap();
-        });
+        help().unwrap();
     }
 
     #[test]
     fn test_parse_args_path() {
-        crate::block_on(async {
-            let lua = Lua::new();
-            let script = "test.lua";
-            let args = vec!["test".to_string(), script.to_string()];
-            let (chunk, table) = parse_args(&lua, args).await.unwrap();
-            let cmd = table.get::<String>(-1).unwrap();
-            assert_eq!(chunk.to_string(), script);
-            assert_eq!(cmd, "test");
-        });
+        let lua = Lua::new();
+        let script = "test.lua";
+        let args = vec!["test".to_string(), script.to_string()];
+        let (chunk, table) = parse_args(&lua, args).unwrap();
+        let cmd = table.get::<String>(-1).unwrap();
+        assert_eq!(chunk.to_string(), script);
+        assert_eq!(cmd, "test");
     }
 
     #[test]
     fn test_parse_args_file() {
-        crate::block_on(async {
-            let lua = Lua::new();
-            let args = vec!["test".to_string(), "Cargo.toml".to_string()];
-            let (chunk, _table) = parse_args(&lua, args).await.unwrap();
-            assert!(matches!(chunk, Chunk::Path(_)));
-        });
+        let lua = Lua::new();
+        let args = vec!["test".to_string(), "Cargo.toml".to_string()];
+        let (chunk, _table) = parse_args(&lua, args).unwrap();
+        assert!(matches!(chunk, Chunk::Path(_)));
     }
 
     #[test]
     fn test_parse_args_code_with_lua_arg() {
-        crate::block_on(async {
-            let lua = Lua::new();
-            let script = "print(...)";
-            let args = vec!["test".to_string(), script.to_string(), "x.lua".to_string()];
-            let (chunk, table) = parse_args(&lua, args).await.unwrap();
-            let arg = table.get::<String>(1).unwrap();
-            assert!(matches!(chunk, Chunk::Code(_)));
-            assert_eq!(arg, "x.lua");
-        });
+        let lua = Lua::new();
+        let script = "print(...)";
+        let args = vec!["test".to_string(), script.to_string(), "x.lua".to_string()];
+        let (chunk, table) = parse_args(&lua, args).unwrap();
+        let arg = table.get::<String>(1).unwrap();
+        assert!(matches!(chunk, Chunk::Code(_)));
+        assert_eq!(arg, "x.lua");
     }
 
     #[test]
     fn test_parse_args_code() {
-        crate::block_on(async {
-            let lua = Lua::new();
-            let script = "print('hello world')";
-            let args = vec!["test".to_string(), script.to_string()];
-            let (chunk, table) = parse_args(&lua, args).await.unwrap();
-            let cmd = table.get::<String>(-1).unwrap();
-            assert_eq!(chunk.to_string(), script);
-            assert_eq!(cmd, "test");
-        });
+        let lua = Lua::new();
+        let script = "print('hello world')";
+        let args = vec!["test".to_string(), script.to_string()];
+        let (chunk, table) = parse_args(&lua, args).unwrap();
+        let cmd = table.get::<String>(-1).unwrap();
+        assert_eq!(chunk.to_string(), script);
+        assert_eq!(cmd, "test");
     }
 
     #[test]
     fn test_unsafe_lua() {
-        crate::block_on(async {
-            let lua = unsafe_lua().await;
-            assert!(lua.load("assert(require('ffi'))").exec().is_ok());
-        });
+        let lua = unsafe_lua();
+        assert!(lua.load("assert(require('ffi'))").exec().is_ok());
     }
 
     #[test]

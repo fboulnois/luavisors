@@ -56,7 +56,7 @@ fn stream_to_pipe(stream: Option<impl Into<OwnedFd>>) -> std::io::Result<Option<
 }
 
 /// Spawn a task to read from a stream
-async fn spawn_stream_task(
+fn spawn_stream_task(
     stream: Option<impl AsyncRead + Unpin + 'static>,
 ) -> Rc<RefCell<Option<JoinHandle<std::io::Result<Vec<u8>>>>>> {
     let task = stream.map(|mut stream| {
@@ -127,9 +127,7 @@ fn child_table(lua: &Lua, child: &Child) -> LuaResult<LuaTable> {
     result.set(
         "kill",
         lua.create_async_function(move |_, ()| async move {
-            reaper::signal_child(pid, libc::SIGKILL)
-                .await
-                .map_err(LuaError::runtime)?;
+            reaper::signal_child(pid, libc::SIGKILL).map_err(LuaError::runtime)?;
             Ok(libc::SIGKILL)
         })?,
     )?;
@@ -150,8 +148,8 @@ pub async fn exec(lua: Lua, (cmd, args): (String, LuaMultiValue)) -> LuaResult<L
 
     let result = child_table(&lua, &child)?;
 
-    let stdout = spawn_stream_task(stream_to_pipe(child.stdout.take())?).await;
-    let stderr = spawn_stream_task(stream_to_pipe(child.stderr.take())?).await;
+    let stdout = spawn_stream_task(stream_to_pipe(child.stdout.take())?);
+    let stderr = spawn_stream_task(stream_to_pipe(child.stderr.take())?);
 
     // stdout
     result.set(
@@ -199,7 +197,7 @@ mod tests {
     fn test_spawn_stream_task_none() {
         crate::block_on(async {
             let lua = Lua::new();
-            let task = spawn_stream_task(None::<tokio::io::Empty>).await;
+            let task = spawn_stream_task(None::<tokio::io::Empty>);
             let data = read_stream_task(lua.clone(), task).await.unwrap();
             assert_eq!(data.unwrap(), "");
         });
@@ -209,7 +207,7 @@ mod tests {
     fn test_spawn_stream_task_max_output() {
         crate::block_on(async {
             let input: Vec<u8> = (0..MAX_OUTPUT_BYTES + 1000).map(|i| i as u8).collect();
-            let task = spawn_stream_task(Some(std::io::Cursor::new(input.clone()))).await;
+            let task = spawn_stream_task(Some(std::io::Cursor::new(input.clone())));
             let data = task.take().unwrap().await.unwrap().unwrap();
             assert_eq!(data, input[1000..]);
         });

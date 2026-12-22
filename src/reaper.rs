@@ -25,9 +25,9 @@ pub fn register(pid: i32) -> watch::Receiver<Option<i32>> {
 }
 
 /// Send a signal to the process group of a registered child
-pub async fn signal_child(pid: i32, sig: i32) -> AppResult<()> {
+pub fn signal_child(pid: i32, sig: i32) -> AppResult<()> {
     if CHILDREN.with_borrow(|children| children.contains_key(&pid)) {
-        unix::kill(-pid, sig).await?;
+        unix::kill(-pid, sig)?;
     }
     Ok(())
 }
@@ -58,10 +58,10 @@ fn reap() {
 }
 
 /// Send a signal to the process groups of all registered child processes
-pub async fn signal_all(sig: i32) {
+pub fn signal_all(sig: i32) {
     let pids: Vec<i32> = CHILDREN.with_borrow(|children| children.keys().copied().collect());
     for pid in pids {
-        let _ = unix::kill(-pid, sig).await;
+        let _ = unix::kill(-pid, sig);
     }
 }
 
@@ -78,7 +78,7 @@ pub fn start() -> AppResult<()> {
         let mut signals = signal(SignalKind::from_raw(sig))?;
         tokio::task::spawn_local(async move {
             while signals.recv().await.is_some() {
-                signal_all(sig).await;
+                signal_all(sig);
                 if matches!(sig, libc::SIGTERM | libc::SIGINT) {
                     SHUTDOWN.set(Some(sig));
                     exit_if_done();
