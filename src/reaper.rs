@@ -1,4 +1,7 @@
-use std::{cell::RefCell, collections::HashMap};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+};
 
 use tokio::{
     signal::unix::{SignalKind, signal},
@@ -10,6 +13,8 @@ use crate::{errors::AppResult, unix};
 thread_local! {
     /// Watchers for registered child processes keyed by pid
     static CHILDREN: RefCell<HashMap<i32, watch::Sender<Option<i32>>>> = RefCell::default();
+    /// Shutdown signal received by this process, if any
+    static SHUTDOWN: Cell<Option<i32>> = const { Cell::new(None) };
 }
 
 /// Register a child and return a watcher for its exit code
@@ -27,6 +32,20 @@ pub async fn signal_child(pid: i32, sig: i32) -> AppResult<()> {
     Ok(())
 }
 
+/// Check if the process has initiated shutdown
+pub fn shutting_down() -> bool {
+    SHUTDOWN.get().is_some()
+}
+
+/// Exit with signal + 128 once shutdown has no registered children
+fn exit_if_done() {
+    if let Some(sig) = SHUTDOWN.get()
+        && CHILDREN.with_borrow(|children| children.is_empty())
+    {
+        std::process::exit(sig + 128);
+    }
+}
+
 /// Reap terminated child processes and notify registered watchers
 fn reap() {
     while let Some((pid, code)) = unix::reap_once() {
@@ -35,6 +54,7 @@ fn reap() {
         }
         // orphans are not registered and are simply reaped
     }
+    exit_if_done();
 }
 
 /// Send a signal to the process groups of all registered child processes
@@ -59,6 +79,10 @@ pub fn start() -> AppResult<()> {
         tokio::task::spawn_local(async move {
             while signals.recv().await.is_some() {
                 signal_all(sig).await;
+                if matches!(sig, libc::SIGTERM | libc::SIGINT) {
+                    SHUTDOWN.set(Some(sig));
+                    exit_if_done();
+                }
             }
         });
     }

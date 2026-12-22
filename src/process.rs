@@ -40,6 +40,9 @@ async fn lua_spawn(
     args: LuaMultiValue,
     capture: bool,
 ) -> LuaResult<Child> {
+    if reaper::shutting_down() {
+        return Err(LuaError::runtime("cannot start a process while shutting down"));
+    }
     let mut vargs = Vec::new();
     for arg in args {
         match arg {

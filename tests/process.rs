@@ -230,3 +230,54 @@ fn test_terminate_children_on_exit() {
         }
     }
 }
+
+#[test]
+fn test_exit_on_signal() {
+    for sig in [libc::SIGTERM, libc::SIGINT] {
+        let code = "print('ready'); io.stdout:flush(); require('init').sleep(30)";
+        let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
+            .arg(code)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdout = BufReader::new(process.stdout.take().unwrap());
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        let start = Instant::now();
+        // SAFETY: the pid belongs to the luavisors process started above
+        unsafe { libc::kill(process.id() as i32, sig) };
+        assert_eq!(process.wait().unwrap().code(), Some(sig + 128));
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+}
+
+#[test]
+fn test_exit_after_children() {
+    let code = r#"
+        local init = require('init')
+        init.spawn('sh', '-c', 'trap "sleep 0.5; exit 0" TERM; echo ready; while :; do sleep 0.1; done')
+        while pcall(init.exec, 'true') do init.sleep(0.05) end
+        print('refused')
+        io.stdout:flush()
+        init.sleep(30)
+    "#;
+    let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
+        .arg(code)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(process.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    assert_eq!(line, "ready\n");
+    let start = Instant::now();
+    // SAFETY: the pid belongs to the luavisors process started above
+    unsafe { libc::kill(process.id() as i32, libc::SIGTERM) };
+    line.clear();
+    stdout.read_to_string(&mut line).unwrap();
+    // verify that new processes are refused while shutting down
+    assert_eq!(line, "refused\n");
+    assert_eq!(process.wait().unwrap().code(), Some(143));
+    assert!(start.elapsed() > Duration::from_millis(400));
+    assert!(start.elapsed() < Duration::from_secs(5));
+}

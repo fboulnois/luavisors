@@ -40,6 +40,10 @@ Each child process starts in a separate process group with standard input set to
 subprocesses started by the child. When the script exits, any remaining child
 processes are sent `SIGTERM`; calling `os.exit` bypasses this cleanup.
 
+When `luavisors` receives `SIGTERM` or `SIGINT`, it forwards the signal and
+refuses to start new child processes. Once all registered child processes have
+terminated, it exits with the signal number + 128.
+
 To run a Lua script with `luavisors`, pass either the script path or the script
 itself as a string followed by any additional arguments:
 
