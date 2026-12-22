@@ -39,6 +39,13 @@ pub fn valid_signals() -> Vec<i32> {
     for (_name, signal) in SIGNAL_TABLE.into_iter() {
         match signal {
             libc::SIGKILL | libc::SIGSTOP | libc::SIGILL | libc::SIGFPE | libc::SIGSEGV => continue,
+            // keep default actions for faults and terminal access like tini
+            libc::SIGBUS
+            | libc::SIGTRAP
+            | libc::SIGABRT
+            | libc::SIGSYS
+            | libc::SIGTTIN
+            | libc::SIGTTOU => continue,
             // reaper handles `SIGCHLD`; `SIGPIPE` is relevant for our own output
             libc::SIGCHLD | libc::SIGPIPE => continue,
             _ => signals.push(signal),
@@ -89,8 +96,10 @@ mod tests {
     #[test]
     fn test_valid_signals() {
         let signals = valid_signals();
-        assert_eq!(signals.len(), 22);
+        assert_eq!(signals.len(), 16);
         assert!(!signals.contains(&libc::SIGKILL));
+        assert!(!signals.contains(&libc::SIGBUS));
+        assert!(!signals.contains(&libc::SIGTTOU));
         assert!(!signals.contains(&libc::SIGCHLD));
         assert!(!signals.contains(&libc::SIGPIPE));
     }
