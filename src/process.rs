@@ -116,7 +116,7 @@ fn child_table(lua: &Lua, child: &Child) -> LuaResult<LuaTable> {
                     .wait_for(Option::is_some)
                     .await
                     .map_err(LuaError::external)?;
-                code.ok_or(LuaError::runtime("failed to get status code"))
+                Ok(*code)
             }
         })?,
     )?;
