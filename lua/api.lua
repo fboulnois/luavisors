@@ -39,6 +39,15 @@ init.kill(child3:pid(), init.signal.SIGTERM)
 -- Verify that the child process was killed
 print('child3 exited with SIGTERM:', child3:status() == init.signal.SIGTERM + 128)
 
+-- Start a child process asynchronously with `spawn`
+local child4 = init.spawn('echo', 'hello from child4')
+
+-- Check that a spawned process does not capture its output
+print('child4 has no stdout:', child4.stdout == nil)
+
+-- Check that the spawned process exited with code 0
+print('child4 exited normally:', child4:status() == 0)
+
 -- Define an asynchronous job that prints the current time and arguments
 local function job(...)
     local child = init.exec('printf', '%s %s %s', os.date("%X"), ...)
