@@ -18,6 +18,9 @@ use crate::reaper;
 /// Maximum number of bytes kept from each child process stream
 const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 
+/// Shared and mutable handle to an optional task that collects stream bytes
+type StreamTask = Rc<RefCell<Option<JoinHandle<std::io::Result<Vec<u8>>>>>>;
+
 /// Convert Lua command arguments to a flat vector of strings
 fn lua_args(args: LuaMultiValue) -> LuaResult<Vec<String>> {
     let mut vargs = Vec::new();
@@ -56,9 +59,7 @@ fn stream_to_pipe(stream: Option<impl Into<OwnedFd>>) -> std::io::Result<Option<
 }
 
 /// Spawn a task to read from a stream
-fn spawn_stream_task(
-    stream: Option<impl AsyncRead + Unpin + 'static>,
-) -> Rc<RefCell<Option<JoinHandle<std::io::Result<Vec<u8>>>>>> {
+fn spawn_stream_task(stream: Option<impl AsyncRead + Unpin + 'static>) -> StreamTask {
     let task = stream.map(|mut stream| {
         tokio::task::spawn_local(async move {
             let mut data = VecDeque::new();
@@ -78,10 +79,7 @@ fn spawn_stream_task(
 }
 
 /// Read a stream into a Lua string
-async fn read_stream_task(
-    lua: Lua,
-    task: Rc<RefCell<Option<JoinHandle<std::io::Result<Vec<u8>>>>>>,
-) -> LuaResult<Result<LuaString, String>> {
+async fn read_stream_task(lua: Lua, task: StreamTask) -> LuaResult<Result<LuaString, String>> {
     // return an empty string if the stream has already been read
     let Some(task) = task.borrow_mut().take() else {
         return Ok(Ok(lua.create_string("")?));
