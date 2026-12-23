@@ -1,6 +1,5 @@
 /// Runtime error handling for the application
 #[derive(Debug)]
-#[allow(dead_code)]
 pub enum RuntimeError {
     Io(std::io::Error),
     Lua(mlua::Error),
