@@ -61,8 +61,8 @@ impl AsChunk for Chunk {
 impl std::fmt::Display for Chunk {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            Chunk::Code(code) => std::fmt::Display::fmt(&code, f),
-            Chunk::Path(path) => std::fmt::Display::fmt(&path.display(), f),
+            Chunk::Code(code) => write!(f, "{code}"),
+            Chunk::Path(path) => write!(f, "{}", path.display()),
         }
     }
 }
