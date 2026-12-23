@@ -145,15 +145,15 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
 }
 
 /// Main program entrypoint
-fn main() {
+fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match run(args) {
-        Ok(()) => std::process::exit(0),
+        Ok(()) => std::process::ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("{}", err);
-            std::process::exit(1)
+            std::process::ExitCode::FAILURE
         }
-    };
+    }
 }
 
 #[cfg(test)]
