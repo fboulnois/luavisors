@@ -68,7 +68,7 @@ impl std::fmt::Display for Chunk {
 }
 
 /// Parse command line arguments
-fn parse_args(lua: &Lua, args: Vec<String>) -> AppResult<(Chunk, LuaTable)> {
+fn parse_args(lua: &Lua, args: &[String]) -> AppResult<(Chunk, LuaTable, LuaVariadic<String>)> {
     // check if first argument is a lua script or a code chunk
     let path = std::path::PathBuf::from(&args[1]);
     let chunk = if path.is_file() || args[1].ends_with(".lua") {
@@ -76,13 +76,14 @@ fn parse_args(lua: &Lua, args: Vec<String>) -> AppResult<(Chunk, LuaTable)> {
     } else {
         Chunk::Code(args[1].clone())
     };
-    // create lua table of arguments
-    let table = lua.create_table()?;
-    for (i, arg) in args.into_iter().enumerate() {
+    // index from -1 so the program is `arg[-1]` and the script is `arg[0]`
+    let entries = args.iter().enumerate().map(|(i, arg)| {
         let k = i as i32 - 1;
-        table.set(k, arg)?;
-    }
-    Ok((chunk, table))
+        (k, arg.as_str())
+    });
+    let table = lua.create_table_from(entries)?;
+    let varargs = args[2..].to_vec().into();
+    Ok((chunk, table, varargs))
 }
 
 /// Create a new Lua state which allows unsafe code
@@ -102,10 +103,10 @@ async fn lua(args: Vec<String>) -> AppResult<()> {
         .get::<LuaTable>("preload")?;
     preload.set("init", lua.create_async_function(init)?)?;
     // parse command line arguments
-    let (chunk, arg) = parse_args(&lua, args)?;
+    let (chunk, arg, varargs) = parse_args(&lua, &args)?;
     lua.globals().set("arg", arg)?;
     // load and execute the lua script
-    lua.load(chunk).exec_async().await?;
+    lua.load(chunk).call_async::<()>(varargs).await?;
     Ok(())
 }
 
@@ -182,7 +183,7 @@ mod tests {
         let lua = Lua::new();
         let script = "test.lua";
         let args = vec!["test".to_string(), script.to_string()];
-        let (chunk, table) = parse_args(&lua, args).unwrap();
+        let (chunk, table, _varargs) = parse_args(&lua, &args).unwrap();
         let cmd = table.get::<String>(-1).unwrap();
         assert_eq!(chunk.to_string(), script);
         assert_eq!(cmd, "test");
@@ -192,7 +193,7 @@ mod tests {
     fn test_parse_args_file() {
         let lua = Lua::new();
         let args = vec!["test".to_string(), "Cargo.toml".to_string()];
-        let (chunk, _table) = parse_args(&lua, args).unwrap();
+        let (chunk, _table, _varargs) = parse_args(&lua, &args).unwrap();
         assert!(matches!(chunk, Chunk::Path(_)));
     }
 
@@ -201,10 +202,11 @@ mod tests {
         let lua = Lua::new();
         let script = "print(...)";
         let args = vec!["test".to_string(), script.to_string(), "x.lua".to_string()];
-        let (chunk, table) = parse_args(&lua, args).unwrap();
+        let (chunk, table, varargs) = parse_args(&lua, &args).unwrap();
         let arg = table.get::<String>(1).unwrap();
         assert!(matches!(chunk, Chunk::Code(_)));
         assert_eq!(arg, "x.lua");
+        assert_eq!(*varargs, ["x.lua"]);
     }
 
     #[test]
@@ -212,7 +214,7 @@ mod tests {
         let lua = Lua::new();
         let script = "print('hello world')";
         let args = vec!["test".to_string(), script.to_string()];
-        let (chunk, table) = parse_args(&lua, args).unwrap();
+        let (chunk, table, _varargs) = parse_args(&lua, &args).unwrap();
         let cmd = table.get::<String>(-1).unwrap();
         assert_eq!(chunk.to_string(), script);
         assert_eq!(cmd, "test");
@@ -229,6 +231,20 @@ mod tests {
         crate::block_on(async {
             let code = "function add(a, b) return a + b end; add(1, 2)";
             let args = vec!["test".to_string(), code.to_string()];
+            assert!(lua(args).await.is_ok());
+        });
+    }
+
+    #[test]
+    fn test_lua_varargs() {
+        crate::block_on(async {
+            let code = "local a, b = ...; assert(a == arg[1] and b == arg[2] and b == 'y')";
+            let args = vec![
+                "test".to_string(),
+                code.to_string(),
+                "x".to_string(),
+                "y".to_string(),
+            ];
             assert!(lua(args).await.is_ok());
         });
     }

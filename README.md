@@ -42,6 +42,9 @@ itself as a string followed by any additional arguments:
 luavisors [script [args...]]
 ```
 
+These additional arguments are available in the Lua script as `...` and in the
+global `arg` table, just like `lua` and `luajit`.
+
 `luavisors` embeds LuaJIT and enables the [Lua 5.2 extensions](https://luajit.org/extensions.html#lua52)
 and [FFI library](https://luajit.org/ext_ffi.html), so newer language features
 are available and C functions and libraries can be called directly from Lua.
