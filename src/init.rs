@@ -3,8 +3,8 @@ use mlua::prelude::*;
 use crate::{process, unix};
 
 /// Return the current process identifier
-async fn pid(_lua: Lua, _: ()) -> LuaResult<u32> {
-    Ok(std::process::id())
+async fn pid(_lua: Lua, _: ()) -> LuaResult<i32> {
+    Ok(std::process::id() as i32)
 }
 
 /// Convert `n` seconds to a duration
@@ -65,7 +65,7 @@ mod tests {
         let lua = Lua::new();
         let result = crate::block_on(pid(lua, ()));
         assert!(result.is_ok());
-        assert_eq!(result.unwrap(), std::process::id());
+        assert_eq!(result.unwrap(), std::process::id() as i32);
     }
 
     #[test]
