@@ -59,8 +59,8 @@ pub fn valid_signals() -> Vec<i32> {
 pub fn kill(pid: i32, sig: i32) -> AppResult<i32> {
     // SAFETY: safe because an invalid pid or signal will return an error
     let result = unsafe { libc::kill(pid, sig) };
-    let error = std::io::Error::last_os_error();
     if result == -1 {
+        let error = std::io::Error::last_os_error();
         return Err(error.into());
     }
     Ok(result)
