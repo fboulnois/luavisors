@@ -8,22 +8,22 @@ local init = require('init')
 local exe = arg[-1]
 
 -- simulate long running process
-local function exec_process(sec)
+local function spawn_process(sec)
     local args = string.format("local init = require('init'); init.sleep(%d)", sec)
     return init.spawn(exe, args)
 end
 
 -- simulate executing software
-local function exec_software()
-    return exec_process(3)
+local function spawn_software()
+    return spawn_process(3)
 end
 
 -- simulate executing update
-local function exec_update()
-    return exec_process(1)
+local function spawn_update()
+    return spawn_process(1)
 end
 
-local software = exec_software()
+local software = spawn_software()
 print('software started with pid', software:pid())
 
 -- simulate update check which stops the software, updates, and restarts it
@@ -32,11 +32,11 @@ local function check_for_updates()
     assert(software:kill() == init.signal.SIGKILL)
     -- check for updates
     print('checking for software updates')
-    local update = exec_update()
+    local update = spawn_update()
     assert(update:status() == 0)
     print('completed software update')
     -- launch the "updated" software
-    software = exec_software()
+    software = spawn_software()
     print('software restarted with pid', software:pid())
 end
 
