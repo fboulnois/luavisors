@@ -1,19 +1,46 @@
 use std::{
     io::{BufRead, BufReader, Read},
-    process::{Command, Stdio},
+    process::{Child, ChildStdout, Command, Stdio},
     time::{Duration, Instant},
 };
 
-/// Run Lua code with the `init` module using the `luavisors` binary
+/// Build a command that loads `init` before running Lua code
+fn luavisors(code: &str) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_luavisors"));
+    cmd.arg(format!("local init = require('init')\n{code}"));
+    cmd
+}
+
+/// Run Lua code, assert success, and return stdout as string
 fn run(code: &str) -> String {
-    let code = format!("local init = require('init')\n{}", code);
-    let output = Command::new(env!("CARGO_BIN_EXE_luavisors"))
-        .arg(code)
-        .output()
-        .unwrap();
+    let output = luavisors(code).output().unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{}", stderr);
     String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// Run Lua code and return the child and stdout reader
+fn launch(code: &str) -> (Child, BufReader<ChildStdout>) {
+    let mut process = luavisors(code)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let stdout = BufReader::new(process.stdout.take().unwrap());
+    (process, stdout)
+}
+
+/// Read the next line of output
+fn read_line(stdout: &mut BufReader<ChildStdout>) -> String {
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    line
+}
+
+/// Send a signal to the child process
+fn signal(process: &Child, sig: i32) {
+    // SAFETY: kill only accepts integers and does not dereference any pointers
+    unsafe { libc::kill(process.id() as i32, sig) };
 }
 
 #[test]
@@ -124,25 +151,15 @@ fn test_reap_unregistered_child() {
 
 #[test]
 fn test_forward_signal() {
-    let code = r#"
-        local init = require('init')
+    let (mut process, mut stdout) = launch(
+        r#"
         local child = init.spawn('sh', '-c', 'trap "exit 7" USR1; echo ready; while :; do sleep 0.1; done')
         print(child:status())
-    "#;
-    let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
-        .arg(code)
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdout = BufReader::new(process.stdout.take().unwrap());
-    let mut line = String::new();
-    stdout.read_line(&mut line).unwrap();
-    assert_eq!(line, "ready\n");
-    // SAFETY: the pid belongs to the luavisors process started above
-    unsafe { libc::kill(process.id() as i32, libc::SIGUSR1) };
-    line.clear();
-    stdout.read_line(&mut line).unwrap();
-    assert_eq!(line, "7\n");
+    "#,
+    );
+    assert_eq!(read_line(&mut stdout), "ready\n");
+    signal(&process, libc::SIGUSR1);
+    assert_eq!(read_line(&mut stdout), "7\n");
     assert!(process.wait().unwrap().success());
 }
 
@@ -160,26 +177,18 @@ fn test_exec_kill_group() {
 
 #[test]
 fn test_forward_signal_group() {
-    let code = r#"
-        local init = require('init')
+    let start = Instant::now();
+    let (mut process, mut stdout) = launch(
+        r#"
         local child = init.spawn('sh', '-c', 'sleep 30 & echo ready; wait')
         print(child:status())
-    "#;
-    let start = Instant::now();
-    let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
-        .arg(code)
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdout = BufReader::new(process.stdout.take().unwrap());
-    let mut line = String::new();
-    stdout.read_line(&mut line).unwrap();
-    assert_eq!(line, "ready\n");
-    // SAFETY: the pid belongs to the luavisors process started above
-    unsafe { libc::kill(process.id() as i32, libc::SIGUSR1) };
-    line.clear();
-    stdout.read_to_string(&mut line).unwrap();
-    assert_eq!(line, "138\n"); // 128 + SIGUSR1 (10)
+    "#,
+    );
+    assert_eq!(read_line(&mut stdout), "ready\n");
+    signal(&process, libc::SIGUSR1);
+    let mut rest = String::new();
+    stdout.read_to_string(&mut rest).unwrap();
+    assert_eq!(rest, "138\n"); // 128 + SIGUSR1 (10)
     // verify that sleep does not keep stdout open for 30 seconds
     assert!(start.elapsed() < Duration::from_secs(5));
     assert!(process.wait().unwrap().success());
@@ -187,9 +196,7 @@ fn test_forward_signal_group() {
 
 #[test]
 fn test_exec_stdin_null() {
-    let code = "assert(require('init').exec('cat'):stdout() == '')";
-    let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
-        .arg(code)
+    let mut process = luavisors("assert(init.exec('cat'):stdout() == '')")
         .stdin(Stdio::piped())
         .spawn()
         .unwrap();
@@ -201,23 +208,13 @@ fn test_exec_stdin_null() {
 #[test]
 fn test_terminate_children_on_exit() {
     for end in ["", "error('boom')"] {
-        let code = format!(
-            "local init = require('init')
-            init.spawn('sh', '-c', 'echo $$; exec sleep 30')
+        let (mut process, mut stdout) = launch(&format!(
+            "init.spawn('sh', '-c', 'echo $$; exec sleep 30')
             init.sleep(0.2)
             {end}"
-        );
-        let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
-            .arg(code)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut stdout = BufReader::new(process.stdout.take().unwrap());
-        let mut line = String::new();
-        stdout.read_line(&mut line).unwrap();
+        ));
+        let pid: i32 = read_line(&mut stdout).trim().parse().unwrap();
         process.wait().unwrap();
-        let pid: i32 = line.trim().parse().unwrap();
         let stat = format!("/proc/{pid}/stat");
         let start = Instant::now();
         // wait until the child process is gone or becomes a zombie
@@ -234,18 +231,10 @@ fn test_terminate_children_on_exit() {
 #[test]
 fn test_exit_on_signal() {
     for sig in [libc::SIGTERM, libc::SIGINT] {
-        let code = "print('ready'); io.stdout:flush(); require('init').sleep(30)";
-        let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
-            .arg(code)
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut stdout = BufReader::new(process.stdout.take().unwrap());
-        let mut line = String::new();
-        stdout.read_line(&mut line).unwrap();
+        let (mut process, mut stdout) = launch("print('ready'); io.stdout:flush(); init.sleep(30)");
+        assert_eq!(read_line(&mut stdout), "ready\n");
         let start = Instant::now();
-        // SAFETY: the pid belongs to the luavisors process started above
-        unsafe { libc::kill(process.id() as i32, sig) };
+        signal(&process, sig);
         assert_eq!(process.wait().unwrap().code(), Some(sig + 128));
         assert!(start.elapsed() < Duration::from_secs(5));
     }
@@ -253,30 +242,22 @@ fn test_exit_on_signal() {
 
 #[test]
 fn test_exit_after_children() {
-    let code = r#"
-        local init = require('init')
+    let (mut process, mut stdout) = launch(
+        r#"
         init.spawn('sh', '-c', 'trap "sleep 0.5; exit 0" TERM; echo ready; while :; do sleep 0.1; done')
         while pcall(init.exec, 'true') do init.sleep(0.05) end
         print('refused')
         io.stdout:flush()
         init.sleep(30)
-    "#;
-    let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
-        .arg(code)
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdout = BufReader::new(process.stdout.take().unwrap());
-    let mut line = String::new();
-    stdout.read_line(&mut line).unwrap();
-    assert_eq!(line, "ready\n");
+    "#,
+    );
+    assert_eq!(read_line(&mut stdout), "ready\n");
     let start = Instant::now();
-    // SAFETY: the pid belongs to the luavisors process started above
-    unsafe { libc::kill(process.id() as i32, libc::SIGTERM) };
-    line.clear();
-    stdout.read_to_string(&mut line).unwrap();
+    signal(&process, libc::SIGTERM);
+    let mut rest = String::new();
+    stdout.read_to_string(&mut rest).unwrap();
     // verify that new processes are refused while shutting down
-    assert_eq!(line, "refused\n");
+    assert_eq!(rest, "refused\n");
     assert_eq!(process.wait().unwrap().code(), Some(143));
     assert!(start.elapsed() > Duration::from_millis(400));
     assert!(start.elapsed() < Duration::from_secs(5));
@@ -285,25 +266,14 @@ fn test_exit_after_children() {
 #[test]
 fn test_exit_after_script_during_shutdown() {
     for end in ["", "init.spawn('true')"] {
-        let code = format!(
-            "local init = require('init')
-            init.spawn('sh', '-c', 'trap \"sleep 1; exit 0\" TERM; echo ready; while :; do sleep 0.1; done')
+        let (mut process, mut stdout) = launch(&format!(
+            "init.spawn('sh', '-c', 'trap \"sleep 1; exit 0\" TERM; echo ready; while :; do sleep 0.1; done')
             init.sleep(0.5)
             {end}"
-        );
-        let mut process = Command::new(env!("CARGO_BIN_EXE_luavisors"))
-            .arg(code)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut stdout = BufReader::new(process.stdout.take().unwrap());
-        let mut line = String::new();
-        stdout.read_line(&mut line).unwrap();
-        assert_eq!(line, "ready\n");
+        ));
+        assert_eq!(read_line(&mut stdout), "ready\n");
         let start = Instant::now();
-        // SAFETY: the pid belongs to the luavisors process started above
-        unsafe { libc::kill(process.id() as i32, libc::SIGTERM) };
+        signal(&process, libc::SIGTERM);
         // verify children finish shutting down before the process exits
         assert_eq!(process.wait().unwrap().code(), Some(143));
         assert!(start.elapsed() > Duration::from_millis(800));
