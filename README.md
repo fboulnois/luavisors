@@ -130,6 +130,11 @@ When `luavisors` receives `SIGTERM` or `SIGINT`, it forwards the signal and
 refuses to start new child processes. Once all registered child processes have
 terminated, it exits with the signal number + 128.
 
+Scripts run on a single thread. Blocking calls such as `os.execute` or reads
+from `io.popen` delay signal forwarding, child reaping, and `init.every`
+callbacks. Use `init.exec`, `init.spawn`, and `init.sleep` instead to keep the
+supervisor responsive.
+
 `luavisors` reaps all terminated child processes, including those not started
 through `init`. For processes started through other APIs (such as `io.popen`),
 the exit status may be unavailable if the script yields to the runtime. Use
