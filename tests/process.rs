@@ -244,6 +244,26 @@ fn test_wait_for_children_on_exit() {
 }
 
 #[test]
+fn test_print_error_before_waiting() {
+    let mut process = luavisors(
+        r#"
+        init.spawn('sh', '-c', 'trap "sleep 0.5; exit 0" TERM; while :; do sleep 0.1; done')
+        init.sleep(0.2)
+        error('boom')
+    "#,
+    )
+    .stderr(Stdio::piped())
+    .spawn()
+    .unwrap();
+    let mut line = String::new();
+    let mut stderr = BufReader::new(process.stderr.take().unwrap());
+    stderr.read_line(&mut line).unwrap();
+    assert!(line.contains("boom"), "{line}");
+    signal(&process, libc::SIGTERM);
+    assert_eq!(process.wait().unwrap().code(), Some(143));
+}
+
+#[test]
 fn test_every_stops_on_exit() {
     let output = luavisors(
         r#"

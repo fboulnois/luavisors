@@ -111,29 +111,31 @@ async fn lua(args: Vec<String>) -> AppResult<()> {
 }
 
 /// Keep runtime alive until all child processes terminate during shutdown
-async fn wait_for_shutdown(result: &AppResult<()>) {
+async fn wait_for_shutdown() {
     if reaper::shutting_down() {
-        if let Err(err) = result {
-            eprintln!("{}", err);
-        }
         // yield indefinitely until the reaper exits
         std::future::pending::<()>().await;
     }
 }
 
 /// Execute the program with command line arguments
-fn run(args: Vec<String>) -> AppResult<()> {
+fn run(args: Vec<String>) -> AppResult<std::process::ExitCode> {
     tokio::runtime::LocalRuntime::new()?.block_on(async {
         if args.len() > 1 {
             reaper::start()?;
             let result = lua(args).await;
-            wait_for_shutdown(&result).await;
+            if let Err(err) = &result {
+                eprintln!("{}", err);
+            }
+            wait_for_shutdown().await;
             reaper::terminate().await;
-            result?;
+            if result.is_err() {
+                return Ok(std::process::ExitCode::FAILURE);
+            }
         } else {
             help()?;
         }
-        Ok(())
+        Ok(std::process::ExitCode::SUCCESS)
     })
 }
 
@@ -149,7 +151,7 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match run(args) {
-        Ok(()) => std::process::ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(err) => {
             eprintln!("{}", err);
             std::process::ExitCode::FAILURE
