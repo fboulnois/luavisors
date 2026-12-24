@@ -123,7 +123,8 @@ See also the included [`Dockerfile`](./Dockerfile) for a Docker-based example.
 Each child process starts in a separate process group with standard input set to
 `/dev/null`. Signals are forwarded to the whole process group, including
 subprocesses started by the child. When the script exits, any remaining child
-processes are sent `SIGTERM`; calling `os.exit` bypasses this cleanup.
+processes are sent `SIGTERM`. Those still running after 10 seconds are sent
+`SIGKILL`. Calling `os.exit` bypasses this cleanup.
 
 When `luavisors` receives `SIGTERM` or `SIGINT`, it forwards the signal and
 refuses to start new child processes. Once all registered child processes have

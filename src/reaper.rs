@@ -1,6 +1,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
+    time::Duration,
 };
 
 use tokio::{
@@ -10,11 +11,16 @@ use tokio::{
 
 use crate::{errors::AppResult, unix};
 
+/// Time to wait for child processes to exit before sending SIGKILL
+const GRACE_PERIOD: Duration = Duration::from_secs(10);
+
 thread_local! {
     /// Watchers for registered child processes keyed by pid
     static CHILDREN: RefCell<HashMap<i32, watch::Sender<Option<i32>>>> = RefCell::default();
     /// Shutdown signal received by this process, if any
     static SHUTDOWN: Cell<Option<i32>> = const { Cell::new(None) };
+    /// Whether shutdown has begun after script completion
+    static STOPPING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Register a child and return a watcher for its exit code
@@ -34,7 +40,7 @@ pub fn signal_child(pid: i32, sig: i32) -> AppResult<()> {
 
 /// Check if the process has initiated shutdown
 pub fn shutting_down() -> bool {
-    SHUTDOWN.get().is_some()
+    STOPPING.get() || SHUTDOWN.get().is_some()
 }
 
 /// Exit with signal + 128 once shutdown has no registered children
@@ -64,6 +70,22 @@ pub fn signal_all(sig: i32) {
             let _ = unix::kill(-pid, sig);
         }
     });
+}
+
+/// Wait for child processes to exit gracefully before forcing termination
+pub async fn terminate() {
+    STOPPING.set(true);
+    signal_all(libc::SIGTERM);
+    let children: Vec<_> =
+        CHILDREN.with_borrow(|children| children.values().map(watch::Sender::subscribe).collect());
+    let wait = async {
+        for mut status in children {
+            let _ = status.wait_for(Option::is_some).await;
+        }
+    };
+    if tokio::time::timeout(GRACE_PERIOD, wait).await.is_err() {
+        signal_all(libc::SIGKILL);
+    }
 }
 
 /// Start child reaping and signal forwarding tasks

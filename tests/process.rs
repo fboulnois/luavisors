@@ -229,6 +229,36 @@ fn test_terminate_children_on_exit() {
 }
 
 #[test]
+fn test_wait_for_children_on_exit() {
+    let (mut process, mut stdout) = launch(
+        r#"
+        init.spawn('sh', '-c', 'trap "sleep 0.5; exit 0" TERM; echo ready; while :; do sleep 0.1; done')
+        init.sleep(0.2)
+    "#,
+    );
+    assert_eq!(read_line(&mut stdout), "ready\n");
+    let start = Instant::now();
+    assert!(process.wait().unwrap().success());
+    assert!(start.elapsed() > Duration::from_millis(400));
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn test_every_stops_on_exit() {
+    let output = luavisors(
+        r#"
+        init.every(0.05, function() end)
+        init.spawn('sh', '-c', 'trap "sleep 0.3; exit 0" TERM; while :; do sleep 0.1; done')
+        init.sleep(0.2)
+    "#,
+    )
+    .output()
+    .unwrap();
+    assert!(output.status.success());
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("panicked"));
+}
+
+#[test]
 fn test_exit_on_signal() {
     for sig in [libc::SIGTERM, libc::SIGINT] {
         let (mut process, mut stdout) = launch("print('ready'); io.stdout:flush(); init.sleep(30)");

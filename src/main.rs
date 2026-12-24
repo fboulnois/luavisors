@@ -128,7 +128,7 @@ fn run(args: Vec<String>) -> AppResult<()> {
             reaper::start()?;
             let result = lua(args).await;
             wait_for_shutdown(&result).await;
-            reaper::signal_all(libc::SIGTERM);
+            reaper::terminate().await;
             result?;
         } else {
             help()?;
